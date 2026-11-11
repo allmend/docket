@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Change your own password on your profile page (`/me`). It asks for the current password, and signs you out everywhere except the browser you changed it in.
+- Admins can set a member's password and deactivate or reactivate a member under Settings → Members. A deactivated member cannot sign in, their sessions end, and the API tokens they created are revoked; their tickets and comments stay. The last active admin cannot be deactivated, and you cannot deactivate yourself.
+- `docs/operations.md`: accounts and passwords, including how to recover when no admin can sign in.
+
+### Changed
+- New passwords must be at least 12 characters and at most 72 bytes. Existing passwords and `SEED_PASSWORD` are not affected.
+- Deactivated members no longer appear when searching for people to mention, assign or add to a workspace.
+
+### Security
+- Docket refuses to start with the `JWT_SECRET` or `SEED_PASSWORD` values that `.env.example` used to ship, and the example now leaves both blank. Anyone who copied the old example into `.env` signed sessions with a published key: generate a new secret with `openssl rand -hex 32`.
+
+### Removed
+- A stray macOS build of the server (`serve`, 33 MB) was committed to the repository root by mistake; it is gone from `main` and its history.
+
 ## [0.19.1] - 2026-10-21
 
 ### Fixed

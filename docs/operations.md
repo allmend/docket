@@ -117,6 +117,37 @@ migrates the restored database forward on startup. If you run Postgres with an
 operator such as CloudNativePG, its scheduled backups and point-in-time
 recovery cover this, and `pg_dump` before an upgrade is still a cheap extra.
 
+## Accounts and passwords
+
+- **Changing your own password**: Profile (`/me`) → Change password. Every other session of yours is signed out.
+- **A member forgot theirs, or it leaked**: an admin opens Settings → Members → Set password. The member is signed out everywhere.
+- **Someone leaves**: Settings → Members → Deactivate. They can no longer sign in, their sessions end, and the API tokens they created are revoked. Their tickets, comments and history stay. Reactivate restores the account; revoked tokens stay revoked.
+
+New passwords need at least 12 characters and at most 72 bytes, the limit of the hashing algorithm.
+
+A change takes full effect within 15 minutes. Sessions are renewed every 15 minutes, and that renewal is what a password change or a deactivation blocks; a browser that renewed just before keeps working until its access token runs out. API tokens of a deactivated member stop immediately.
+
+The org always keeps one active admin: the last one cannot be demoted or deactivated.
+
+### No admin can sign in
+
+If the only admin's password is lost, set a new hash directly in the database. Generate a bcrypt hash (cost 10) on a trusted machine, for example:
+
+```sh
+htpasswd -bnBC 10 "" 'the new password' | tr -d ':\n'
+```
+
+`htpasswd` writes a `$2y$` prefix, which Docket accepts. Then:
+
+```sql
+UPDATE user_passwords SET password_hash = '<hash>', updated_at = NOW()
+WHERE user_id = (SELECT id FROM users WHERE username = 'admin');
+
+-- Sign that user out everywhere.
+UPDATE refresh_tokens SET revoked_at = NOW()
+WHERE user_id = (SELECT id FROM users WHERE username = 'admin') AND revoked_at IS NULL;
+```
+
 ## Recovering a dirty database
 
 golang-migrate marks the database **dirty** when a migration fails partway. A

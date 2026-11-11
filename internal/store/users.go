@@ -53,10 +53,10 @@ func (s *Store) CreateOrg(ctx context.Context, name, slug string) (*model.Org, e
 func (s *Store) GetUserByUsername(ctx context.Context, orgID uuid.UUID, username string) (*model.User, error) {
 	var u model.User
 	err := s.replica.QueryRow(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at
+		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
 		 FROM users WHERE org_id = $1 AND username = $2`,
 		orgID, username,
-	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +66,10 @@ func (s *Store) GetUserByUsername(ctx context.Context, orgID uuid.UUID, username
 func (s *Store) GetUserByID(ctx context.Context, orgID, userID uuid.UUID) (*model.User, error) {
 	var u model.User
 	err := s.replica.QueryRow(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at
+		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
 		 FROM users WHERE org_id = $1 AND id = $2`,
 		orgID, userID,
-	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +122,59 @@ func (s *Store) UpsertPassword(ctx context.Context, userID uuid.UUID, hash strin
 	return err
 }
 
+// SetPassword replaces a user's password hash, scoped to orgID: a user ID from
+// another org matches nothing and returns pgx.ErrNoRows.
+func (s *Store) SetPassword(ctx context.Context, orgID, userID uuid.UUID, hash string) error {
+	tag, err := s.primary.Exec(ctx,
+		`INSERT INTO user_passwords (user_id, password_hash)
+		 SELECT $2, $3::text
+		 WHERE EXISTS (SELECT 1 FROM users WHERE id = $2 AND org_id = $1)
+		 ON CONFLICT (user_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, updated_at = NOW()`,
+		orgID, userID, hash,
+	)
+	return noRowsIfUnaffected(tag, err)
+}
+
+// RevokeUserSessions revokes every refresh token of a user in orgID, so no
+// session of theirs can be renewed. Access tokens already issued run out on
+// their own within their 15-minute lifetime.
+func (s *Store) RevokeUserSessions(ctx context.Context, orgID, userID uuid.UUID) error {
+	_, err := s.primary.Exec(ctx,
+		`UPDATE refresh_tokens SET revoked_at = NOW()
+		 WHERE user_id = $2 AND revoked_at IS NULL
+		   AND EXISTS (SELECT 1 FROM users WHERE id = $2 AND org_id = $1)`,
+		orgID, userID,
+	)
+	return err
+}
+
+// DeactivateUser switches an account off. Like a demotion in UpdateUserRole, it
+// only goes through for an admin while another active admin remains. Returns
+// pgx.ErrNoRows when the user is unknown, already deactivated, or the last
+// active admin.
+func (s *Store) DeactivateUser(ctx context.Context, orgID, userID uuid.UUID) error {
+	tag, err := s.primary.Exec(ctx,
+		`UPDATE users SET deactivated_at = NOW(), updated_at = NOW()
+		 WHERE org_id = $1 AND id = $2 AND deactivated_at IS NULL
+		   AND (role <> 'admin' OR EXISTS (
+		       SELECT 1 FROM users o
+		       WHERE o.org_id = $1 AND o.role = 'admin' AND o.deactivated_at IS NULL AND o.id <> $2))`,
+		orgID, userID,
+	)
+	return noRowsIfUnaffected(tag, err)
+}
+
+// ReactivateUser switches an account back on. Sessions and API tokens revoked
+// by the deactivation stay revoked.
+func (s *Store) ReactivateUser(ctx context.Context, orgID, userID uuid.UUID) error {
+	tag, err := s.primary.Exec(ctx,
+		`UPDATE users SET deactivated_at = NULL, updated_at = NOW()
+		 WHERE org_id = $1 AND id = $2`,
+		orgID, userID,
+	)
+	return noRowsIfUnaffected(tag, err)
+}
+
 func (s *Store) GetPasswordHash(ctx context.Context, userID uuid.UUID) (string, error) {
 	var hash string
 	err := s.replica.QueryRow(ctx,
@@ -150,7 +203,7 @@ type RefreshTokenRow struct {
 // ValidateRefreshToken accepts a token that is unrevoked and unexpired, and
 // additionally one that was superseded by a rotation less than grace ago — see
 // SupersedeRefreshToken for why. Revocation is unaffected by grace and always
-// takes effect immediately.
+// takes effect immediately. A deactivated user's tokens never validate.
 func (s *Store) ValidateRefreshToken(ctx context.Context, tokenHash string, grace time.Duration) (*RefreshTokenRow, error) {
 	var r RefreshTokenRow
 	// NOTE: must use primary when a real read replica is added — replication lag
@@ -159,6 +212,7 @@ func (s *Store) ValidateRefreshToken(ctx context.Context, tokenHash string, grac
 		`SELECT rt.user_id, u.org_id, rt.family_id FROM refresh_tokens rt
 		 JOIN users u ON u.id = rt.user_id
 		 WHERE rt.token_hash = $1
+		   AND u.deactivated_at IS NULL
 		   AND rt.revoked_at IS NULL
 		   AND rt.expires_at > NOW()
 		   AND (rt.superseded_at IS NULL
@@ -255,7 +309,8 @@ func (s *Store) ListUsers(ctx context.Context, orgID uuid.UUID) ([]model.User, e
 func (s *Store) SearchUsers(ctx context.Context, orgID uuid.UUID, q string) ([]model.User, error) {
 	rows, err := s.replica.Query(ctx,
 		`SELECT id, org_id, username, name, email, role, created_at, updated_at
-		 FROM users WHERE org_id = $1 AND (name ILIKE $2 ESCAPE '\' OR username ILIKE $2 ESCAPE '\')
+		 FROM users WHERE org_id = $1 AND deactivated_at IS NULL
+		   AND (name ILIKE $2 ESCAPE '\' OR username ILIKE $2 ESCAPE '\')
 		 ORDER BY name LIMIT 10`,
 		orgID, containsPattern(q),
 	)

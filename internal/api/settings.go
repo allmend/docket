@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/allmend/docket/internal/model"
 	"github.com/allmend/docket/internal/service"
@@ -126,7 +127,11 @@ func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
 		// 500. Anything else is genuinely unexpected and stays a 500 with the
 		// detail in the log, never in the response.
 		if errors.Is(err, service.ErrUserExists) {
-			h.renderMembers(w, r, err.Error())
+			h.renderMembers(w, r, err.Error(), "")
+			return
+		}
+		if errors.Is(err, service.ErrInvalidInput) {
+			h.renderMembers(w, r, inputMessage(err), "")
 			return
 		}
 		slog.Error("create member", "org_id", orgID, "err", err)
@@ -134,19 +139,31 @@ func (h *Handler) CreateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderMembers(w, r, "")
+	h.renderMembers(w, r, "", "")
 }
 
-// renderMembers re-renders the members panel. Every render of this partial goes
-// through here so the data contract stays total — it runs under
-// missingkey=error, where a forgotten key is a 500 rather than a blank.
-func (h *Handler) renderMembers(w http.ResponseWriter, r *http.Request, errMsg string) {
+// inputMessage is the user-facing text of a service.ErrInvalidInput error: the
+// reason without the sentinel's "invalid input: " prefix, capitalised.
+func inputMessage(err error) string {
+	msg := strings.TrimPrefix(err.Error(), service.ErrInvalidInput.Error()+": ")
+	if msg == "" {
+		return msg
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:] + "."
+}
+
+// renderMembers re-renders the members panel with an error or a confirmation
+// (either may be empty). Every render of this partial goes through here so the
+// data contract stays total — it runs under missingkey=error, where a forgotten
+// key is a 500 rather than a blank.
+func (h *Handler) renderMembers(w http.ResponseWriter, r *http.Request, errMsg, notice string) {
 	orgID := service.OrgIDFromContext(r.Context())
 	members, _ := h.tokens.ListMembers(r.Context(), orgID)
 	h.render(w, "settings-members-partial.html", map[string]any{
 		"Members":     members,
 		"CurrentUser": h.auth.GetCurrentUser(r.Context()),
 		"Error":       errMsg,
+		"Notice":      notice,
 	})
 }
 
@@ -166,5 +183,82 @@ func (h *Handler) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.renderMembers(w, r, "")
+	h.renderMembers(w, r, "", "")
+}
+
+// SetMemberPassword lets an admin set a member's password, for someone who has
+// forgotten theirs or whose password leaked. The member is signed out
+// everywhere.
+func (h *Handler) SetMemberPassword(w http.ResponseWriter, r *http.Request) {
+	orgID := service.OrgIDFromContext(r.Context())
+
+	targetID, ok := pathUUID(w, r, "userID")
+	if !ok {
+		return
+	}
+	if !parseForm(w, r) {
+		return
+	}
+
+	if err := h.auth.AdminSetPassword(r.Context(), orgID, targetID, r.FormValue("password")); err != nil {
+		if errors.Is(err, service.ErrInvalidInput) {
+			h.renderMembers(w, r, inputMessage(err), "")
+			return
+		}
+		serviceError(w, err, "failed to set password")
+		return
+	}
+	slog.Info("member password set by admin",
+		"org_id", orgID,
+		"user_id", targetID,
+		"actor_id", service.UserIDFromContext(r.Context()),
+	)
+
+	h.renderMembers(w, r, "", "Password set. The member has been signed out everywhere.")
+}
+
+// SetMemberActive deactivates or reactivates a member; the form field "active"
+// is "true" or "false".
+func (h *Handler) SetMemberActive(w http.ResponseWriter, r *http.Request) {
+	orgID := service.OrgIDFromContext(r.Context())
+	actorID := service.UserIDFromContext(r.Context())
+
+	targetID, ok := pathUUID(w, r, "userID")
+	if !ok {
+		return
+	}
+	if !parseForm(w, r) {
+		return
+	}
+	var active bool
+	switch r.FormValue("active") {
+	case "true":
+		active = true
+	case "false":
+		active = false
+	default:
+		http.Error(w, "active must be true or false", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.auth.SetMemberActive(r.Context(), orgID, actorID, targetID, active); err != nil {
+		if errors.Is(err, service.ErrInvalidInput) {
+			h.renderMembers(w, r, inputMessage(err), "")
+			return
+		}
+		serviceError(w, err, "failed to update member")
+		return
+	}
+	slog.Info("member active state changed",
+		"org_id", orgID,
+		"user_id", targetID,
+		"actor_id", actorID,
+		"active", active,
+	)
+
+	notice := "Member deactivated. Their sessions and API tokens have been revoked."
+	if active {
+		notice = "Member reactivated."
+	}
+	h.renderMembers(w, r, "", notice)
 }

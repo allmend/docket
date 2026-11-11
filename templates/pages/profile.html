@@ -41,6 +41,7 @@
       </div>
       {{end}}
     </div>
+    {{if .IsSelf}}{{template "profile-password-partial" .}}{{end}}
     {{else}}
     <div class="bg-base-200 border border-base-300 rounded-md py-16 text-center mono text-[13px] text-base-600">User not found</div>
     {{end}}

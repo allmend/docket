@@ -15,7 +15,14 @@ type User struct {
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// DeactivatedAt is set while the account is switched off: the user cannot
+	// sign in, refresh a session or use an API token they created. Only the
+	// lookups that decide access or render the members list load it.
+	DeactivatedAt *time.Time `json:"deactivated_at,omitempty"`
 }
+
+// IsActive reports whether the account may be used.
+func (u *User) IsActive() bool { return u.DeactivatedAt == nil }
 
 type Org struct {
 	ID        uuid.UUID `json:"id"`

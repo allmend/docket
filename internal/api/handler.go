@@ -224,6 +224,7 @@ func (h *Handler) Routes(r chi.Router) {
 	a.get(model.TierRead, "/", h.TeamList)
 	a.get(model.TierRead, "/dashboard", h.Dashboard)
 	a.get(model.TierRead, "/me", h.ProfilePage)
+	a.post(model.TierWrite, "/me/password", h.ChangePassword)
 	a.post(model.TierWrite, "/tickets/new", h.CreateGlobalTicket)
 	a.get(model.TierRead, "/tickets/similar", h.SimilarTickets)
 	a.get(model.TierRead, "/my-issues", h.MyIssues)
@@ -353,4 +354,6 @@ func (h *Handler) Routes(r chi.Router) {
 	a.delete(model.TierWrite, "/settings/tokens/{tokenID}", h.RevokeToken)
 	a.post(model.TierAdmin, "/settings/members", h.CreateMember)
 	a.put(model.TierAdmin, "/settings/members/{userID}/role", h.UpdateMemberRole)
+	a.put(model.TierAdmin, "/settings/members/{userID}/password", h.SetMemberPassword)
+	a.put(model.TierAdmin, "/settings/members/{userID}/active", h.SetMemberActive)
 }

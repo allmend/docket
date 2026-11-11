@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/allmend/docket/internal/middleware"
@@ -40,9 +42,45 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) ProfilePage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "profile.html", h.pageData(r, map[string]any{
-		"Profile": h.auth.GetCurrentUser(r.Context()),
-		"IsSelf":  true,
+		"Profile":         h.auth.GetCurrentUser(r.Context()),
+		"IsSelf":          true,
+		"PasswordError":   "",
+		"PasswordChanged": false,
 	}))
+}
+
+// ChangePassword changes the signed-in user's own password. It answers with
+// the password form partial, carrying either the reason it was refused or a
+// confirmation. On success the caller gets a fresh session and every other
+// session of theirs is signed out.
+func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	if !parseForm(w, r) {
+		return
+	}
+	ctx := r.Context()
+	orgID := service.OrgIDFromContext(ctx)
+	userID := service.UserIDFromContext(ctx)
+
+	pair, err := h.auth.ChangeOwnPassword(ctx, orgID, userID, r.FormValue("current_password"), r.FormValue("new_password"))
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidInput) {
+			h.render(w, "profile-password-partial.html", map[string]any{
+				"PasswordError":   inputMessage(err),
+				"PasswordChanged": false,
+			})
+			return
+		}
+		slog.Error("change password", "org_id", orgID, "user_id", userID, "err", err)
+		http.Error(w, "failed to change password", http.StatusInternalServerError)
+		return
+	}
+	slog.Info("password changed", "org_id", orgID, "user_id", userID)
+
+	h.setTokenCookies(w, pair.AccessToken, pair.RefreshToken)
+	h.render(w, "profile-password-partial.html", map[string]any{
+		"PasswordError":   "",
+		"PasswordChanged": true,
+	})
 }
 
 // UserPage shows a member's profile card. It is where @username mentions in
@@ -56,8 +94,10 @@ func (h *Handler) UserPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, "profile.html", h.pageData(r, map[string]any{
-		"Profile": u,
-		"IsSelf":  u.ID == service.UserIDFromContext(r.Context()),
+		"Profile":         u,
+		"IsSelf":          u.ID == service.UserIDFromContext(r.Context()),
+		"PasswordError":   "",
+		"PasswordChanged": false,
 	}))
 }
 

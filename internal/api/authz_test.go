@@ -59,6 +59,8 @@ func TestEveryRouteDeclaresTier(t *testing.T) {
 func TestAdminRoutes(t *testing.T) {
 	want := []string{
 		"POST /settings/members",
+		"PUT /settings/members/{userID}/active",
+		"PUT /settings/members/{userID}/password",
 		"PUT /settings/members/{userID}/role",
 	}
 	var got []string

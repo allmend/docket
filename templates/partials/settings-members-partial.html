@@ -2,7 +2,10 @@
 <div id="settings-members">
 
   {{if .Error}}
-  <div class="bg-danger/10 border border-danger/30 rounded-md px-3 py-2 mb-3 text-[13px] text-danger">{{.Error}}</div>
+  <div role="alert" class="bg-danger/10 border border-danger/30 rounded-md px-3 py-2 mb-3 text-[13px] text-danger">{{.Error}}</div>
+  {{end}}
+  {{if .Notice}}
+  <div role="status" class="bg-primary-500/10 border border-primary-500/30 rounded-md px-3 py-2 mb-3 text-[13px] text-primary-400">{{.Notice}}</div>
   {{end}}
 
   <!-- Add member form -->
@@ -18,7 +21,7 @@
                class="bg-base-150 border border-base-300 rounded px-2.5 h-9 text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
         <input type="email" name="email" placeholder="Email" required
                class="bg-base-150 border border-base-300 rounded px-2.5 h-9 text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
-        <input type="password" name="password" placeholder="Password" required
+        <input type="password" name="password" placeholder="Password (12+ characters)" required minlength="12" autocomplete="new-password"
                class="bg-base-150 border border-base-300 rounded px-2.5 h-9 text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
       </div>
       <select name="role"
@@ -33,20 +36,23 @@
 
   {{if .Members}}
   <div class="bg-base-200 border border-base-300 rounded-md overflow-hidden">
-    <div class="grid grid-cols-[1fr_140px_40px] gap-3 px-4 h-9 items-center bg-base-250/40 border-b border-base-300">
+    <div class="grid grid-cols-[1fr_140px_220px] gap-3 px-4 h-9 items-center bg-base-250/40 border-b border-base-300">
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">member</span>
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">role</span>
       <span></span>
     </div>
     {{range .Members}}
-    <div class="grid grid-cols-[1fr_140px_40px] items-center gap-3 px-4 h-14 border-b border-base-300 hover:bg-base-250/30">
+    {{/* pw toggles the set-password row below; it is local UI state only. */}}
+    <div x-data="{pw: false}" class="border-b border-base-300">
+    <div class="grid grid-cols-[1fr_140px_220px] items-center gap-3 px-4 h-14 hover:bg-base-250/30">
       <!-- Identity -->
-      <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-3 min-w-0{{if .DeactivatedAt}} opacity-60{{end}}">
         <span class="w-8 h-8 rounded-sm text-[#0d1117] inline-flex items-center justify-center mono text-[13px] font-semibold shrink-0" style="background-color:{{avatarColor .Name}}">{{initials .Name}}</span>
         <div class="min-w-0">
           <div class="text-[14px] text-base-950 truncate">
             {{.Name}}
             {{if and $.CurrentUser (eq .ID.String $.CurrentUser.ID.String)}}<span class="mono text-[12px] text-base-600">(you)</span>{{end}}
+            {{if .DeactivatedAt}}<span class="mono text-[12px] text-danger">deactivated</span>{{end}}
           </div>
           <div class="mono text-[13px] text-base-600 truncate">{{.Email}}</div>
         </div>
@@ -66,19 +72,45 @@
           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="opacity-60"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
-      <!-- Actions -->
-      <div>
+      <!-- Actions: not offered on your own row. Your password changes on your
+           profile page, and you cannot deactivate yourself. -->
+      <div class="flex items-center justify-end gap-2">
         {{if and $.CurrentUser (ne .ID.String $.CurrentUser.ID.String)}}
-        <button class="w-7 h-7 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>
-        </button>
+        <button type="button" @click="pw = !pw"
+                class="h-7 px-2.5 inline-flex items-center rounded-md border border-base-350 bg-base-250 text-[13px] text-base-800 hover:text-base-950">Set password</button>
+        {{if .DeactivatedAt}}
+        <button hx-put="/settings/members/{{.ID}}/active" hx-vals='{"active": "true"}'
+                hx-target="#settings-members" hx-swap="outerHTML"
+                class="h-7 px-2.5 inline-flex items-center rounded-md border border-base-350 bg-base-250 text-[13px] text-base-800 hover:text-base-950">Reactivate</button>
+        {{else}}
+        <button hx-put="/settings/members/{{.ID}}/active" hx-vals='{"active": "false"}'
+                hx-target="#settings-members" hx-swap="outerHTML"
+                hx-confirm="Deactivate {{.Name}}? They are signed out, and the API tokens they created are revoked."
+                class="h-7 px-2.5 inline-flex items-center rounded-md border border-danger/30 bg-danger/10 text-[13px] text-danger hover:bg-danger/20">Deactivate</button>
+        {{end}}
         {{end}}
       </div>
+    </div>
+    {{if and $.CurrentUser (ne .ID.String $.CurrentUser.ID.String)}}
+    <form x-show="pw" x-cloak
+          hx-put="/settings/members/{{.ID}}/password" hx-target="#settings-members" hx-swap="outerHTML"
+          class="flex items-center gap-2 px-4 pb-3">
+      <label class="sr-only" for="member-password-{{.ID}}">New password for {{.Name}}</label>
+      <input type="password" id="member-password-{{.ID}}" name="password" required minlength="12" autocomplete="new-password"
+             placeholder="New password (12+ characters)"
+             class="flex-1 bg-base-150 border border-base-300 rounded px-2.5 h-9 text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
+      <button type="submit"
+              class="h-9 px-3.5 inline-flex items-center bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift shrink-0">Set password</button>
+      <button type="button" @click="pw = false"
+              class="h-9 px-3 inline-flex items-center rounded border border-base-300 bg-base-150 hover:bg-base-250 text-[14px] text-base-900 shrink-0">Cancel</button>
+    </form>
+    {{end}}
     </div>
     {{end}}
   </div>
   <div class="mono text-[13px] text-base-600 mt-3">
     Roles: <span class="text-info">Admin</span> manages settings · <span class="text-base-800">Member</span> creates &amp; edits tickets.
+    A deactivated member cannot sign in; their tickets and comments stay.
   </div>
   {{else}}
   <div class="bg-base-200 border border-base-300 rounded-md py-8 text-center mono text-[13px] text-base-600">No members yet</div>

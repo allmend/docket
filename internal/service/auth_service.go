@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/allmend/docket/internal/model"
 	"github.com/allmend/docket/internal/store"
@@ -38,6 +39,29 @@ const (
 	// token. Logout revokes outright and ignores this entirely.
 	refreshGrace = 30 * time.Second
 )
+
+const (
+	// MinPasswordLen is the shortest password accepted when one is set through
+	// the UI. Length is the only rule: composition rules push people towards
+	// predictable patterns.
+	MinPasswordLen = 12
+
+	// maxPasswordBytes is bcrypt's input limit. Longer input is refused rather
+	// than silently truncated.
+	maxPasswordBytes = 72
+)
+
+// ValidatePassword checks a new password against the length limits. The error
+// wraps ErrInvalidInput and is safe to show to the user.
+func ValidatePassword(pw string) error {
+	switch {
+	case utf8.RuneCountInString(pw) < MinPasswordLen:
+		return fmt.Errorf("%w: the password must be at least %d characters", ErrInvalidInput, MinPasswordLen)
+	case len(pw) > maxPasswordBytes:
+		return fmt.Errorf("%w: the password must be at most %d bytes", ErrInvalidInput, maxPasswordBytes)
+	}
+	return nil
+}
 
 type AuthService struct {
 	store     *store.Store
@@ -78,6 +102,11 @@ func (s *AuthService) loginWithOrg(ctx context.Context, org *model.Org, username
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		return nil, nil, ErrInvalidCredentials
+	}
+	// Checked after the password so a deactivated account answers exactly like
+	// a wrong password, in content and in timing.
+	if !user.IsActive() {
 		return nil, nil, ErrInvalidCredentials
 	}
 
@@ -156,9 +185,88 @@ func (s *AuthService) CreateOrgWithAdmin(ctx context.Context, orgName, orgSlug, 
 	return user, nil
 }
 
+// ChangeOwnPassword sets a new password for the signed-in user, who must prove
+// they know the current one. Every session of theirs is revoked, and the
+// returned pair starts a fresh one for the caller, so the browser that made the
+// change stays signed in and every other one is signed out.
+func (s *AuthService) ChangeOwnPassword(ctx context.Context, orgID, userID uuid.UUID, current, next string) (*TokenPair, error) {
+	user, err := s.store.GetUserByID(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := s.store.GetPasswordHash(ctx, user.ID)
+	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
+		return nil, fmt.Errorf("%w: the current password is incorrect", ErrInvalidInput)
+	}
+	if err := s.setPassword(ctx, orgID, userID, next); err != nil {
+		return nil, err
+	}
+	return s.issueTokenPair(ctx, user, uuid.Nil)
+}
+
+// AdminSetPassword sets a member's password without knowing the old one and
+// signs them out everywhere. The route that calls it is admin-only.
+func (s *AuthService) AdminSetPassword(ctx context.Context, orgID, targetID uuid.UUID, password string) error {
+	return s.setPassword(ctx, orgID, targetID, password)
+}
+
+// setPassword validates and stores a new password and revokes the user's
+// sessions, in one transaction: a password change that left the old sessions
+// alive would not lock out whoever had the old password.
+func (s *AuthService) setPassword(ctx context.Context, orgID, userID uuid.UUID, password string) error {
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	return s.store.InTx(ctx, func(tx *store.Store) error {
+		if err := tx.SetPassword(ctx, orgID, userID, string(hash)); err != nil {
+			return err
+		}
+		return tx.RevokeUserSessions(ctx, orgID, userID)
+	})
+}
+
+// SetMemberActive deactivates or reactivates a member. Deactivating revokes
+// their sessions and the API tokens they created; reactivating restores
+// neither. An admin cannot deactivate themselves, and the org always keeps one
+// active admin. The route that calls it is admin-only.
+func (s *AuthService) SetMemberActive(ctx context.Context, orgID, actorID, targetID uuid.UUID, active bool) error {
+	if active {
+		return s.store.ReactivateUser(ctx, orgID, targetID)
+	}
+	if actorID == targetID {
+		return fmt.Errorf("%w: you cannot deactivate your own account", ErrInvalidInput)
+	}
+	target, err := s.store.GetUserByID(ctx, orgID, targetID)
+	if err != nil {
+		return err
+	}
+	if !target.IsActive() {
+		return nil
+	}
+	return s.store.InTx(ctx, func(tx *store.Store) error {
+		if err := tx.DeactivateUser(ctx, orgID, targetID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("%w: the org must keep at least one active admin", ErrInvalidInput)
+			}
+			return err
+		}
+		if err := tx.RevokeUserSessions(ctx, orgID, targetID); err != nil {
+			return err
+		}
+		return tx.RevokeUserAPITokens(ctx, orgID, targetID)
+	})
+}
+
 // CreateLocalUser adds a new user to an existing org with a hashed password.
 // Only admins should be able to call the handler that invokes this.
 func (s *AuthService) CreateLocalUser(ctx context.Context, orgID uuid.UUID, username, name, email, password, role string) (*model.User, error) {
+	if err := ValidatePassword(password); err != nil {
+		return nil, err
+	}
 	user, err := s.store.CreateUser(ctx, orgID, username, name, email, role)
 	if err != nil {
 		if errors.Is(err, store.ErrDuplicate) {

@@ -30,10 +30,14 @@ func (s *Store) CreateAPIToken(ctx context.Context, orgID, createdBy uuid.UUID, 
 
 // GetAPITokenByHash looks up a token by its SHA-256 hash.
 // No org_id filter — this is used during authentication before org is known.
+// A token whose creator is deactivated is not found: it acts as that user.
 func (s *Store) GetAPITokenByHash(ctx context.Context, hash string) (*model.APIToken, error) {
 	var t model.APIToken
 	err := scanToken(s.replica.QueryRow(ctx,
-		`SELECT `+tokenCols+` FROM api_tokens WHERE token_hash = $1`,
+		`SELECT t.id, t.org_id, t.created_by, t.name, t.scope, t.created_at, t.last_used_at, t.revoked_at
+		 FROM api_tokens t
+		 JOIN users u ON u.id = t.created_by
+		 WHERE t.token_hash = $1 AND u.deactivated_at IS NULL`,
 		hash,
 	), &t)
 	if err != nil {
@@ -97,7 +101,7 @@ func (s *Store) TouchAPIToken(ctx context.Context, tokenID uuid.UUID) error {
 
 func (s *Store) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]model.User, error) {
 	rows, err := s.replica.Query(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at
+		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
 		 FROM users WHERE org_id = $1 ORDER BY name`,
 		orgID,
 	)
@@ -109,7 +113,7 @@ func (s *Store) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]model.Us
 	var out []model.User
 	for rows.Next() {
 		var u model.User
-		if err := rows.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -118,16 +122,27 @@ func (s *Store) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]model.Us
 }
 
 // UpdateUserRole changes a user's role. A demotion only goes through while some
-// other admin remains, so an org can never lock itself out of its admin
+// other active admin remains, so an org can never lock itself out of its admin
 // functions. Returns pgx.ErrNoRows when the user is unknown or the demotion
-// would remove the last admin.
+// would remove the last active admin.
 func (s *Store) UpdateUserRole(ctx context.Context, orgID, userID uuid.UUID, role string) error {
 	tag, err := s.primary.Exec(ctx,
 		`UPDATE users SET role = $1, updated_at = NOW()
 		 WHERE org_id = $2 AND id = $3
 		   AND ($1 = 'admin' OR EXISTS (
-		       SELECT 1 FROM users WHERE org_id = $2 AND role = 'admin' AND id <> $3))`,
+		       SELECT 1 FROM users
+		       WHERE org_id = $2 AND role = 'admin' AND deactivated_at IS NULL AND id <> $3))`,
 		role, orgID, userID,
 	)
 	return noRowsIfUnaffected(tag, err)
+}
+
+// RevokeUserAPITokens revokes every API token a user created in orgID.
+func (s *Store) RevokeUserAPITokens(ctx context.Context, orgID, userID uuid.UUID) error {
+	_, err := s.primary.Exec(ctx,
+		`UPDATE api_tokens SET revoked_at = NOW()
+		 WHERE org_id = $1 AND created_by = $2 AND revoked_at IS NULL`,
+		orgID, userID,
+	)
+	return err
 }
