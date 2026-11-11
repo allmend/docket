@@ -13,6 +13,7 @@ func TestValidateJWTSecret(t *testing.T) {
 		{"", false},
 		{"replace-with-a-long-random-string", false}, // 33 bytes, but public
 		{"dev-secret-change-in-prod", false},
+		{"dev-only-jwt-secret-do-not-use-in-production", false},
 		{"short-but-random-1234", false},
 		{strings.Repeat("a", MinJWTSecretLen-1), false},
 		{strings.Repeat("a", MinJWTSecretLen), true},
@@ -33,6 +34,7 @@ func TestValidateSeedPassword(t *testing.T) {
 	for pw, ok := range map[string]bool{
 		"":                    false,
 		"changeme":            false,
+		"dev-admin-password":  false,
 		"a-real-admin-pass-1": true,
 	} {
 		if err := ValidateSeedPassword(pw); (err == nil) != ok {

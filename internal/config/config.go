@@ -57,12 +57,15 @@ func Load() (*Config, error) {
 // MinJWTSecretLen is the shortest JWT_SECRET accepted: 32 bytes, the HS256 key size.
 const MinJWTSecretLen = 32
 
-// placeholderSecrets are values that ship in Docket's own examples. Anyone can
-// read them, so a deployment using one signs sessions with a public key.
+// placeholderSecrets are values that ship in Docket's own examples, or did in
+// an earlier .env.example. Anyone can read them, so a deployment using one
+// signs sessions with a public key.
 var placeholderSecrets = map[string]bool{
-	"replace-with-a-long-random-string": true,
-	"dev-secret-change-in-prod":         true,
-	"changeme":                          true,
+	"replace-with-a-long-random-string":            true,
+	"dev-secret-change-in-prod":                    true,
+	"changeme":                                     true,
+	"dev-only-jwt-secret-do-not-use-in-production": true,
+	"dev-admin-password":                           true,
 }
 
 // ValidateJWTSecret refuses an empty, placeholder or short JWT_SECRET. Anyone
