@@ -124,8 +124,8 @@
              class="absolute top-full mt-1 left-0 min-w-[140px] bg-base-250 border border-base-350 rounded shadow-pop z-10 py-1">
           {{range .BoardTags}}
           <button type="button"
-                  hx-post="/tickets/{{$t.ID}}/tags"
-                  hx-vals='{"tag_id":"{{.ID}}"}'
+                  hx-post="/tickets/{{$t.ID}}/tracks"
+                  hx-vals='{"track_id":"{{.ID}}"}'
                   hx-swap="none"
                   hx-on::after-request="htmx.ajax('GET','/tickets/{{$t.ID}}/refine',{target:'#ticket-refine',swap:'outerHTML'})"
                   @click="open=false"

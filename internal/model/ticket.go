@@ -42,16 +42,19 @@ type Ticket struct {
 	ExternalRef        *string    `json:"external_ref,omitempty"`
 	ClosedAt           *time.Time `json:"closed_at,omitempty"`
 	CloseReason        *string    `json:"close_reason,omitempty"`
-	Tags               []Tag      `json:"tags,omitempty"`
+	Tags               []Tag      `json:"tracks,omitempty"`
 
 	// Denormalised for display — populated by joins
 	AssigneeName  *string `json:"assignee_name,omitempty"`
 	CreatedByName string  `json:"created_by_name"`
-	Assignees     []User  `json:"assignees,omitempty"` // populated by board view bulk-load
-	IsBlocked     bool    `json:"is_blocked"`          // populated by board view bulk-load
-	BlockedBy     string  `json:"blocked_by"`          // display ID of the blocking ticket
-	IsWaiting     bool    `json:"is_waiting"`          // depends on a ticket still open
-	WaitingOn     string  `json:"waiting_on"`          // display ID of that dependency
+	// CreatedByIsAgent / LastActorIsAgent drive orange outlines in the UI.
+	CreatedByIsAgent bool   `json:"created_by_is_agent"`
+	LastActorIsAgent bool   `json:"last_actor_is_agent"`
+	Assignees        []User `json:"assignees,omitempty"` // populated by board view bulk-load
+	IsBlocked        bool   `json:"is_blocked"`          // populated by board view bulk-load
+	BlockedBy        string `json:"blocked_by"`          // display ID of the blocking ticket
+	IsWaiting        bool   `json:"is_waiting"`          // depends on a ticket still open
+	WaitingOn        string `json:"waiting_on"`          // display ID of that dependency
 
 	// Links is filled only for the single-ticket API read, read outward from
 	// this ticket (a ticket something blocks lists "blocked_by").

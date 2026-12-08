@@ -50,13 +50,18 @@ func (s *Store) CreateOrg(ctx context.Context, name, slug string) (*model.Org, e
 	return &o, nil
 }
 
+const userCols = `id, org_id, username, name, email, role, kind, created_at, updated_at, deactivated_at`
+
+func scanUser(row interface{ Scan(...any) error }, u *model.User) error {
+	return row.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.Kind, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt)
+}
+
 func (s *Store) GetUserByUsername(ctx context.Context, orgID uuid.UUID, username string) (*model.User, error) {
 	var u model.User
-	err := s.replica.QueryRow(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
-		 FROM users WHERE org_id = $1 AND username = $2`,
+	err := scanUser(s.replica.QueryRow(ctx,
+		`SELECT `+userCols+` FROM users WHERE org_id = $1 AND username = $2`,
 		orgID, username,
-	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt)
+	), &u)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +70,10 @@ func (s *Store) GetUserByUsername(ctx context.Context, orgID uuid.UUID, username
 
 func (s *Store) GetUserByID(ctx context.Context, orgID, userID uuid.UUID) (*model.User, error) {
 	var u model.User
-	err := s.replica.QueryRow(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
-		 FROM users WHERE org_id = $1 AND id = $2`,
+	err := scanUser(s.replica.QueryRow(ctx,
+		`SELECT `+userCols+` FROM users WHERE org_id = $1 AND id = $2`,
 		orgID, userID,
-	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt)
+	), &u)
 	if err != nil {
 		return nil, err
 	}
@@ -96,13 +100,23 @@ func isUniqueViolation(err error) bool {
 // Both (org_id, username) and (org_id, email) are unique, so either collision
 // surfaces as ErrDuplicate.
 func (s *Store) CreateUser(ctx context.Context, orgID uuid.UUID, username, name, email, role string) (*model.User, error) {
+	return s.createUser(ctx, orgID, username, name, email, role, model.UserKindHuman)
+}
+
+// CreateAgent inserts a machine agent user. Agents have no password and
+// authenticate only via API tokens owned by their user id.
+func (s *Store) CreateAgent(ctx context.Context, orgID uuid.UUID, username, name, email string) (*model.User, error) {
+	return s.createUser(ctx, orgID, username, name, email, "member", model.UserKindAgent)
+}
+
+func (s *Store) createUser(ctx context.Context, orgID uuid.UUID, username, name, email, role, kind string) (*model.User, error) {
 	var u model.User
-	err := s.primary.QueryRow(ctx,
-		`INSERT INTO users (org_id, username, name, email, role)
-		 VALUES ($1, $2, $3, $4, $5)
-		 RETURNING id, org_id, username, name, email, role, created_at, updated_at`,
-		orgID, username, name, email, role,
-	).Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	err := scanUser(s.primary.QueryRow(ctx,
+		`INSERT INTO users (org_id, username, name, email, role, kind)
+		 VALUES ($1, $2, $3, $4, $5, $6)
+		 RETURNING `+userCols,
+		orgID, username, name, email, role, kind,
+	), &u)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return nil, ErrDuplicate
@@ -287,8 +301,7 @@ func (s *Store) RevokeRefreshToken(ctx context.Context, tokenHash string) error 
 
 func (s *Store) ListUsers(ctx context.Context, orgID uuid.UUID) ([]model.User, error) {
 	rows, err := s.replica.Query(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at
-		 FROM users WHERE org_id = $1 ORDER BY name`,
+		`SELECT `+userCols+` FROM users WHERE org_id = $1 ORDER BY name`,
 		orgID,
 	)
 	if err != nil {
@@ -298,7 +311,7 @@ func (s *Store) ListUsers(ctx context.Context, orgID uuid.UUID) ([]model.User, e
 	var users []model.User
 	for rows.Next() {
 		var u model.User
-		if err := rows.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := scanUser(rows, &u); err != nil {
 			return nil, err
 		}
 		users = append(users, u)
@@ -306,9 +319,11 @@ func (s *Store) ListUsers(ctx context.Context, orgID uuid.UUID) ([]model.User, e
 	return users, rows.Err()
 }
 
+// SearchUsers finds active humans and agents by name/username (assignee pickers,
+// @mentions). Agents are assignable so they appear here.
 func (s *Store) SearchUsers(ctx context.Context, orgID uuid.UUID, q string) ([]model.User, error) {
 	rows, err := s.replica.Query(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at
+		`SELECT `+userCols+`
 		 FROM users WHERE org_id = $1 AND deactivated_at IS NULL
 		   AND (name ILIKE $2 ESCAPE '\' OR username ILIKE $2 ESCAPE '\')
 		 ORDER BY name LIMIT 10`,
@@ -321,7 +336,7 @@ func (s *Store) SearchUsers(ctx context.Context, orgID uuid.UUID, q string) ([]m
 	var users []model.User
 	for rows.Next() {
 		var u model.User
-		if err := rows.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		if err := scanUser(rows, &u); err != nil {
 			return nil, err
 		}
 		users = append(users, u)

@@ -276,7 +276,8 @@ func (h *Handler) TeamSettings(w http.ResponseWriter, r *http.Request) {
 	// run under missingkey=error, so a conditional assignment is a latent 500.
 	data := map[string]any{
 		"Team": team, "Tab": tab,
-		"Board": nil, "Members": nil, "Tracks": nil, "Tokens": nil, "Columns": nil,
+		"Board": nil, "Members": nil, "Tracks": nil, "Tokens": nil, "Columns": nil, "Agents": nil,
+		"AgentStats": nil, "AgentStatsTotals": nil,
 	}
 	var board *model.Board
 	if b, err := h.teams.GetBoardForTeam(r.Context(), orgID, team.ID); err == nil {
@@ -310,7 +311,7 @@ func (h *Handler) renderTracksPanel(w http.ResponseWriter, r *http.Request, orgI
 }
 
 // SaveTrack creates or updates a track (board tag) from workspace settings.
-// A non-empty tag_id form value selects update.
+// A non-empty track_id form value selects update.
 func (h *Handler) SaveTrack(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
 
@@ -341,10 +342,10 @@ func (h *Handler) SaveTrack(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if tid := r.FormValue("tag_id"); tid != "" {
+	if tid := r.FormValue("track_id"); tid != "" {
 		tagID, err := uuid.Parse(tid)
 		if err != nil {
-			http.Error(w, "invalid tag ID", http.StatusBadRequest)
+			http.Error(w, "invalid track ID", http.StatusBadRequest)
 			return
 		}
 		if _, err := h.boards.UpdateTag(r.Context(), orgID, tagID, name, color, description, leadUserID); err != nil {
@@ -374,7 +375,7 @@ func (h *Handler) DeleteTrack(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "workspace has no board", http.StatusNotFound)
 		return
 	}
-	tagID, ok := pathUUID(w, r, "tagID")
+	tagID, ok := pathUUID(w, r, "trackID")
 	if !ok {
 		return
 	}

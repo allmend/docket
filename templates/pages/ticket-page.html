@@ -12,6 +12,7 @@
 {{$closed := .Ticket.ClosedAt}}
 {{/* Points are locked while in a started (active) sprint — change from the Backlog instead. */}}
 {{$sprintActive := .SprintActive}}
+{{$af := .AgentFields}}
 
 <div id="ticket-page" class="flex-1 min-h-0 overflow-hidden flex flex-col">
 
@@ -89,19 +90,25 @@
   </div>
 
   <!-- Two-column body -->
-  <div class="flex-1 min-h-0 grid grid-cols-[1fr_280px] overflow-hidden">
+  <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_280px] overflow-hidden">
 
     <!-- Main column -->
-    <div class="overflow-y-auto p-6 space-y-6 border-r border-base-300">
+    <div class="overflow-y-auto p-4 sm:p-6 space-y-6 lg:border-r border-base-300 order-2 lg:order-1">
 
       <!-- Title + meta -->
+      <div class="{{if or (index $af "title") (index $af "description")}}agent-outline rounded-md{{end}}">
       {{template "ticket-body" (dict "Ticket" $t "Board" .Board "Team" .Team)}}
+      </div>
 
       <!-- Acceptance Criteria -->
+      <div class="{{if index $af "acceptance_criteria"}}agent-outline rounded-md{{end}}">
       {{template "ticket-ac-section" $t}}
+      </div>
 
       <!-- Linked work -->
+      <div class="{{if or (index $af "link_added") (index $af "link_removed")}}agent-outline rounded-md{{end}}">
       {{template "ticket-links" (dict "TicketID" $t.ID "Links" .Links "Closed" $closed)}}
+      </div>
 
       <!-- Activity: comments + history -->
       <section class="space-y-3">
@@ -144,10 +151,10 @@
     </div>
 
     <!-- Sidebar -->
-    <aside class="overflow-y-auto p-5 space-y-4 bg-base-200/40">
+    <aside class="overflow-y-auto p-4 sm:p-5 space-y-4 bg-base-200/40 border-b lg:border-b-0 border-base-300 order-1 lg:order-2 max-h-[40vh] lg:max-h-none">
 
       <!-- Status / Column -->
-      <div>
+      <div class="rounded-md p-1 -m-1 {{if index $af "column"}}agent-outline{{end}}">
         <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Status</div>
         {{if not $closed}}
         {{/* A status change can close or reopen the ticket and always adds history,

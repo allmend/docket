@@ -46,7 +46,7 @@
 {{end}}
 
 <body data-nav-slug="{{$navSlug}}" class="bg-base-100 text-base-900 font-sans antialiased selection:bg-primary-500/30 selection:text-base-950 h-screen flex flex-col overflow-hidden"
-      x-data="{ ticketModal: false, newTicketModal: false,
+      x-data="{ ticketModal: false, newTicketModal: false, navOpen: false,
         escKey() {
           // An open popover (assignee/tracks add, [data-popup]) closes first,
           // regardless of where focus is — getClientRects because offsetParent
@@ -58,6 +58,7 @@
               return;
             }
           }
+          if (this.navOpen) { this.navOpen = false; return; }
           if (!this.ticketModal) { this.newTicketModal = false; return; }
           // Escape steps back one level inside the drawer instead of closing it outright:
           // focused input → blur; open inline edit → cancel it; otherwise close the drawer.
@@ -78,47 +79,60 @@
        :class="ticketModal ? 'blur-[2px] scale-[0.997] opacity-60 pointer-events-none select-none' : ''">
 
   <!-- Top bar -->
-  <header class="shrink-0 h-12 bg-base-200 border-b border-base-300 flex items-center gap-1 px-3">
+  <header class="shrink-0 h-12 bg-base-200 border-b border-base-300 flex items-center gap-1 px-2 sm:px-3 min-w-0">
+
+    <!-- Mobile nav toggle -->
+    <button type="button" @click="navOpen = !navOpen" aria-label="Open navigation"
+            class="md:hidden w-8 h-8 inline-flex items-center justify-center rounded text-base-700 hover:text-base-950 hover:bg-base-250 shrink-0"
+            :aria-expanded="navOpen.toString()">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke-linecap="round"/>
+      </svg>
+    </button>
 
     <!-- Logo — links to the org start page -->
     <a href="/" hx-boost="true"
-       class="flex items-center gap-2 pr-3 border-r border-base-300 mr-2 shrink-0 hover:opacity-80 transition-opacity">
+       class="flex items-center gap-2 pr-2 sm:pr-3 border-r border-base-300 mr-1 sm:mr-2 shrink-0 hover:opacity-80 transition-opacity">
       <svg viewBox="0 0 16 16" width="18" height="18" shape-rendering="crispEdges" aria-hidden="true">
         <rect x="2" y="3"  width="12" height="2" fill="#10B981"/>
         <rect x="2" y="7"  width="12" height="2" fill="#10B981" opacity="0.45"/>
         <rect x="2" y="11" width="8"  height="2" fill="#10B981" opacity="0.20"/>
       </svg>
-      <span class="text-[15px] font-semibold tracking-tightish text-base-950">Docket</span>
+      <span class="hidden sm:inline text-[15px] font-semibold tracking-tightish text-base-950">Docket</span>
     </a>
 
     <!-- New ticket — auth pages or special pages override this block to suppress it -->
     {{block "topbar-new-ticket" .}}
-    <div class="flex items-center gap-2 pr-3 border-r border-base-300 mr-2 shrink-0">
+    <div class="flex items-center gap-2 pr-2 sm:pr-3 border-r border-base-300 mr-1 sm:mr-2 shrink-0">
       <button @click="newTicketModal = true"
-              class="h-7 px-2.5 bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift">
-        + New ticket
+              class="h-7 w-7 sm:w-auto sm:px-2.5 bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift inline-flex items-center justify-center"
+              aria-label="New ticket">
+        <span class="sm:hidden text-[16px] leading-none">+</span>
+        <span class="hidden sm:inline">+ New ticket</span>
       </button>
     </div>
     {{end}}
 
-    <!-- Breadcrumb: org name → workspace name -->
+    <!-- Breadcrumb: org name → workspace name (hidden on narrow phones; page title lives in content) -->
+    <div class="hidden md:flex items-center gap-1 min-w-0">
     {{if .OrgName}}
-    <a href="/" class="mono text-[13px] text-base-700 hover:text-base-900 px-2 py-1 rounded hover:bg-base-250">{{.OrgName}}</a>
+    <a href="/" class="mono text-[13px] text-base-700 hover:text-base-900 px-2 py-1 rounded hover:bg-base-250 truncate max-w-[12rem]">{{.OrgName}}</a>
     {{end}}
     {{if .NavTeam}}
     <svg class="text-base-500 w-3 h-3 shrink-0" viewBox="0 0 12 16" fill="none" aria-hidden="true">
       <line x1="8" y1="1" x2="4" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
     </svg>
-    <a href="/workspaces/{{.NavTeam.Slug}}" class="mono text-[13px] text-base-700 hover:text-base-900 px-2 py-1 rounded hover:bg-base-250">{{.NavTeam.Name}}</a>
+    <a href="/workspaces/{{.NavTeam.Slug}}" class="mono text-[13px] text-base-700 hover:text-base-900 px-2 py-1 rounded hover:bg-base-250 truncate max-w-[12rem]">{{.NavTeam.Name}}</a>
     {{end}}
     {{block "breadcrumb" .}}{{end}}
+    </div>
 
     <!-- Right: search + avatar -->
-    <div class="ml-auto flex items-center gap-3 shrink-0">
+    <div class="ml-auto flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
       {{/* Live ticket search. "/" or Cmd/Ctrl+K focuses it; arrows move through
            the results and Enter opens the highlighted one (or the first). */}}
-      <div class="relative"
-           x-data="{ sel: -1,
+      <div class="relative min-w-0"
+           x-data="{ sel: -1, focused: false,
              rows() { return Array.from($el.querySelectorAll('[data-search-result]')) },
              mark() { this.rows().forEach((r, i) => r.classList.toggle('is-active', i === this.sel)) },
              move(d) { const n = this.rows().length; if (!n) return; this.sel = (this.sel + d + n) % n; this.mark() },
@@ -127,37 +141,69 @@
            @keydown.slash.window="if (!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) && !document.activeElement.isContentEditable) { $event.preventDefault(); $refs.q.focus(); $refs.q.select() }"
            @keydown.meta.k.window.prevent="$refs.q.focus(); $refs.q.select()"
            @keydown.ctrl.k.window.prevent="$refs.q.focus(); $refs.q.select()"
-           @click.outside="clear()"
+           @click.outside="clear(); focused = false"
            @htmx:after-swap="sel = -1">
-        <div class="flex items-center gap-2 bg-base-150 border border-base-300 rounded px-2.5 py-1 w-[340px] shadow-sunk focus-within:border-primary-500">
+        <div class="flex items-center gap-2 bg-base-150 border border-base-300 rounded px-2 sm:px-2.5 py-1 shadow-sunk focus-within:border-primary-500 transition-[width] duration-150
+                    w-9 justify-center sm:justify-start sm:w-[340px]"
+             :class="focused ? '!w-[min(340px,calc(100vw-7.5rem))] !justify-start' : ''">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
                class="text-base-600 shrink-0" aria-hidden="true">
             <circle cx="7" cy="7" r="4.5"/><path d="m13 13-3-3"/>
           </svg>
           <input x-ref="q" type="search" name="q" placeholder="Search tickets or jump to BE-42…" autocomplete="off"
                  hx-get="/search" hx-trigger="input changed delay:200ms, focus" hx-target="#search-results" hx-sync="this:replace"
+                 @focus="focused = true"
+                 @blur="focused = false"
                  @keydown.down.prevent="move(1)"
                  @keydown.up.prevent="move(-1)"
                  @keydown.enter.prevent="open()"
-                 @keydown.escape="clear()"
-                 class="bg-transparent text-[15px] mono text-base-900 placeholder:text-base-600 focus:outline-none flex-1 border-none shadow-none p-0 focus:ring-0 [&::-webkit-search-cancel-button]:hidden" />
-          <kbd class="shrink-0 mono text-[13px] text-base-600 bg-base-250 border border-base-350 rounded-sm px-1.5 py-0.5 leading-none">/</kbd>
+                 @keydown.escape="clear(); $refs.q.blur()"
+                 class="bg-transparent text-[15px] mono text-base-900 placeholder:text-base-600 focus:outline-none flex-1 min-w-0 border-none shadow-none p-0 focus:ring-0 [&::-webkit-search-cancel-button]:hidden
+                        w-0 sm:w-auto opacity-0 sm:opacity-100 focus:w-auto focus:opacity-100" />
+          <kbd class="hidden sm:inline shrink-0 mono text-[13px] text-base-600 bg-base-250 border border-base-350 rounded-sm px-1.5 py-0.5 leading-none">/</kbd>
         </div>
         <div id="search-results" x-ref="results"></div>
       </div>
-      <a href="/me"
-         class="w-7 h-7 rounded-sm text-[#0d1117] inline-flex items-center justify-center mono text-[13px] font-semibold shrink-0"
-         style="background-color:{{if .CurrentUser}}{{avatarColor .CurrentUser.Name}}{{else}}#8957e5{{end}}">
-        {{if .CurrentUser}}{{initials .CurrentUser.Name}}{{else}}?{{end}}
-      </a>
+      <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+        <button type="button" @click="open = !open"
+                class="w-7 h-7 rounded-sm text-[#0d1117] inline-flex items-center justify-center mono text-[13px] font-semibold shrink-0"
+                style="background-color:{{if .CurrentUser}}{{avatarColor .CurrentUser.Name}}{{else}}#8957e5{{end}}"
+                aria-label="Account menu" :aria-expanded="open.toString()">
+          {{if .CurrentUser}}{{initials .CurrentUser.Name}}{{else}}?{{end}}
+        </button>
+        <div x-show="open" x-cloak
+             class="absolute right-0 top-full mt-1.5 w-48 bg-base-250 border border-base-350 rounded-md shadow-pop py-1 z-50">
+          <a href="/me" class="block px-3 py-1.5 text-[14px] text-base-900 hover:bg-base-300">Profile</a>
+          <a href="/settings" class="block px-3 py-1.5 text-[14px] text-base-900 hover:bg-base-300">Org settings</a>
+          {{if and .CurrentUser (eq .CurrentUser.Role "admin")}}
+          <a href="/settings?tab=agents" class="block px-3 py-1.5 text-[14px] text-base-900 hover:bg-base-300">Agents</a>
+          {{end}}
+          <div class="h-px bg-base-350 my-1"></div>
+          <form method="POST" action="/logout">
+            <button type="submit" class="w-full text-left px-3 py-1.5 text-[14px] text-base-800 hover:text-base-950 hover:bg-base-300">Sign out</button>
+          </form>
+        </div>
+      </div>
     </div>
   </header>
 
   <!-- Body -->
-  <div class="flex-1 grid grid-cols-[180px_1fr] min-h-0">
+  <div class="flex-1 grid grid-cols-1 md:grid-cols-[180px_1fr] min-h-0 relative">
 
-    <!-- Sidebar -->
-    <aside class="bg-base-100 border-r border-base-300 overflow-y-auto flex flex-col">
+    <!-- Mobile nav scrim -->
+    <div x-show="navOpen" x-cloak
+         class="fixed inset-0 z-30 bg-base-100/70 md:hidden"
+         @click="navOpen = false"></div>
+
+    <!-- Sidebar: drawer on small screens, static rail from md up.
+         -translate-x-full is in the class list so the drawer stays off-canvas
+         before Alpine boots. !translate-x-0 must win when navOpen is true
+         (same-specificity utilities otherwise fight in stylesheet order). -->
+    <aside class="bg-base-100 border-r border-base-300 overflow-y-auto flex flex-col
+                  fixed inset-y-0 left-0 z-40 w-[180px] -translate-x-full transform transition-transform duration-200 ease-out
+                  md:static md:z-auto md:!translate-x-0 md:transition-none"
+           :class="navOpen && '!translate-x-0'"
+           @click="if ($event.target.closest('a, button[type=submit]')) navOpen = false">
       <nav class="flex-1 p-3">
 
         <!-- Global: My Issues + Inbox -->
@@ -371,7 +417,7 @@
             <button type="button"
                     data-team-id="{{.Team.ID}}"
                     data-team-name="{{.Team.Name}}"
-                    @click="teamID=$el.dataset.teamId; teamName=$el.dataset.teamName; pickerOpen=false; trackColor=''; $root.querySelectorAll('select[name=tag_id]').forEach(s => s.value = '')"
+                    @click="teamID=$el.dataset.teamId; teamName=$el.dataset.teamName; pickerOpen=false; trackColor=''; $root.querySelectorAll('select[name=track_id]').forEach(s => s.value = '')"
                     class="w-full flex items-center gap-2 px-3 py-1.5 text-[14px] text-base-900 hover:bg-base-300 text-left">
               <span class="mono text-[13px] text-primary-400 shrink-0 w-14 truncate">{{.Team.Key}}</span>
               <span class="truncate flex-1">{{.Team.Name}}</span>
@@ -416,7 +462,7 @@
               <span class="swatch" :style="{ backgroundColor: trackColor || '#484f58' }"></span>
               <select class="metasel has-swatch" aria-label="Track" disabled x-show="!teamID"><option>Track</option></select>
               {{range .NavTeams}}{{if .Board}}{{$bid := .Board.ID}}
-              <select name="tag_id" class="metasel has-swatch" aria-label="Track"
+              <select name="track_id" class="metasel has-swatch" aria-label="Track"
                       data-team-id="{{.Team.ID}}"
                       x-show="teamID === $el.dataset.teamId"
                       :disabled="teamID !== $el.dataset.teamId"

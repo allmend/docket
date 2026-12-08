@@ -4,7 +4,7 @@
 
 {{define "content"}}
 <div class="flex-1 overflow-y-auto">
-  <div class="max-w-[640px] mx-auto px-8 py-6">
+  <div class="max-w-[640px] mx-auto px-4 sm:px-8 py-6">
     <h1 class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950 mb-6">Profile</h1>
 
     {{if .Profile}}
@@ -30,7 +30,13 @@
       </div>
 
       {{if .IsSelf}}
-      <div class="pt-4 border-t border-base-300 flex justify-end">
+      <div class="pt-4 border-t border-base-300 flex flex-wrap items-center gap-2 justify-between">
+        <div class="flex flex-wrap gap-2">
+          <a href="/settings" class="h-8 px-3 inline-flex items-center bg-base-150 hover:bg-base-250 border border-base-300 rounded text-[14px] text-base-900">Org settings</a>
+          {{if eq $u.Role "admin"}}
+          <a href="/settings?tab=agents" class="h-8 px-3 inline-flex items-center bg-base-150 hover:bg-base-250 border border-base-300 rounded text-[14px] text-base-900">Agents</a>
+          {{end}}
+        </div>
         <form method="POST" action="/logout">
           <button type="submit"
                   class="h-8 px-3 inline-flex items-center gap-2 bg-base-150 hover:bg-base-250 border border-base-300 rounded text-[14px] text-base-900">

@@ -95,6 +95,12 @@ func (s *AuthService) loginWithOrg(ctx context.Context, org *model.Org, username
 		bcrypt.CompareHashAndPassword([]byte("$2a$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), []byte(password)) //nolint
 		return nil, nil, ErrInvalidCredentials
 	}
+	// Agents have no password login — they use API tokens only. Reject before
+	// the password check so a missing hash does not leak "this username is an agent".
+	if user.IsAgent() {
+		bcrypt.CompareHashAndPassword([]byte("$2a$10$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), []byte(password)) //nolint
+		return nil, nil, ErrInvalidCredentials
+	}
 
 	hash, err := s.store.GetPasswordHash(ctx, user.ID)
 	if err != nil {
@@ -132,7 +138,7 @@ func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string) (*mod
 	}
 
 	user, err := s.store.GetUserByID(ctx, row.OrgID, row.UserID)
-	if err != nil {
+	if err != nil || user.IsAgent() {
 		return nil, nil, ErrInvalidCredentials
 	}
 
@@ -194,6 +200,9 @@ func (s *AuthService) ChangeOwnPassword(ctx context.Context, orgID, userID uuid.
 	if err != nil {
 		return nil, err
 	}
+	if err := rejectAgentAccount(user); err != nil {
+		return nil, err
+	}
 	hash, err := s.store.GetPasswordHash(ctx, user.ID)
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
 		return nil, fmt.Errorf("%w: the current password is incorrect", ErrInvalidInput)
@@ -207,7 +216,23 @@ func (s *AuthService) ChangeOwnPassword(ctx context.Context, orgID, userID uuid.
 // AdminSetPassword sets a member's password without knowing the old one and
 // signs them out everywhere. The route that calls it is admin-only.
 func (s *AuthService) AdminSetPassword(ctx context.Context, orgID, targetID uuid.UUID, password string) error {
+	u, err := s.store.GetUserByID(ctx, orgID, targetID)
+	if err != nil {
+		return err
+	}
+	if err := rejectAgentAccount(u); err != nil {
+		return err
+	}
 	return s.setPassword(ctx, orgID, targetID, password)
+}
+
+// rejectAgentAccount refuses password and role changes for a machine agent.
+// Agents authenticate only with API tokens.
+func rejectAgentAccount(u *model.User) error {
+	if u != nil && u.IsAgent() {
+		return fmt.Errorf("%w: agents authenticate with API tokens only", ErrInvalidInput)
+	}
+	return nil
 }
 
 // setPassword validates and stores a new password and revokes the user's
@@ -320,6 +345,9 @@ func (s *AuthService) ValidateAccessToken(tokenStr string) (*model.Claims, error
 // issueTokenPair signs an access token and stores a new refresh token in
 // familyID (uuid.Nil starts a new family, as on login).
 func (s *AuthService) issueTokenPair(ctx context.Context, user *model.User, familyID uuid.UUID) (*TokenPair, error) {
+	if user.IsAgent() {
+		return nil, fmt.Errorf("%w: agents authenticate with API tokens only", ErrInvalidInput)
+	}
 	if familyID == uuid.Nil {
 		familyID = uuid.New()
 	}
@@ -370,6 +398,7 @@ type ctxKeyOrgID struct{}
 type ctxKeyUserID struct{}
 type ctxKeyRole struct{}
 type ctxKeyScope struct{}
+type ctxKeyUserKind struct{}
 
 // WithIdentity stores identity information on context (called by middleware).
 func WithIdentity(ctx context.Context, orgID, userID uuid.UUID, role string) context.Context {
@@ -377,6 +406,25 @@ func WithIdentity(ctx context.Context, orgID, userID uuid.UUID, role string) con
 	ctx = context.WithValue(ctx, ctxKeyUserID{}, userID)
 	ctx = context.WithValue(ctx, ctxKeyRole{}, role)
 	return ctx
+}
+
+// WithUserKind stores whether the principal is a human or agent.
+func WithUserKind(ctx context.Context, kind string) context.Context {
+	return context.WithValue(ctx, ctxKeyUserKind{}, kind)
+}
+
+// UserKindFromContext returns the user kind (human/agent). Empty means human.
+func UserKindFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyUserKind{}).(string)
+	if v == "" {
+		return model.UserKindHuman
+	}
+	return v
+}
+
+// IsAgentFromContext reports whether the authenticated principal is an agent.
+func IsAgentFromContext(ctx context.Context) bool {
+	return UserKindFromContext(ctx) == model.UserKindAgent
 }
 
 // OrgIDFromContext returns the org UUID from context.
@@ -412,6 +460,14 @@ func ScopeFromContext(ctx context.Context) model.TokenScope {
 func (s *AuthService) GetCurrentUser(ctx context.Context) *model.User {
 	orgID := OrgIDFromContext(ctx)
 	userID := UserIDFromContext(ctx)
+	if orgID == (uuid.UUID{}) || userID == (uuid.UUID{}) {
+		return nil
+	}
+	return s.GetUser(ctx, orgID, userID)
+}
+
+// GetUser loads a user by org and id. Used by auth middleware for token principals.
+func (s *AuthService) GetUser(ctx context.Context, orgID, userID uuid.UUID) *model.User {
 	if orgID == (uuid.UUID{}) || userID == (uuid.UUID{}) {
 		return nil
 	}
