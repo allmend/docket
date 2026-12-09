@@ -125,6 +125,7 @@ func (s *TicketService) ListByTeam(ctx context.Context, orgID, teamID uuid.UUID)
 	if err := s.markLinks(ctx, orgID, tickets); err != nil {
 		return nil, err
 	}
+	_ = s.store.MarkTicketAgentFlags(ctx, orgID, tickets)
 	return tickets, nil
 }
 

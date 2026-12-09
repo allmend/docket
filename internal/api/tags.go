@@ -83,7 +83,7 @@ func (h *Handler) CreateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.boards.CreateTag(r.Context(), orgID, boardID, name, color, "", nil); err != nil {
-		serviceError(w, err, "failed to create tag")
+		serviceError(w, err, "failed to create track")
 		return
 	}
 	tags, _ := h.boards.ListBoardTags(r.Context(), orgID, boardID)
@@ -99,7 +99,7 @@ func (h *Handler) DeleteTag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tagID, ok := pathUUID(w, r, "tagID")
+	tagID, ok := pathUUID(w, r, "trackID")
 	if !ok {
 		return
 	}
@@ -120,13 +120,13 @@ func (h *Handler) AddTagToTicket(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
 	}
-	tagID, err := uuid.Parse(r.FormValue("tag_id"))
+	tagID, err := uuid.Parse(r.FormValue("track_id"))
 	if err != nil {
-		http.Error(w, "invalid tag ID", http.StatusBadRequest)
+		http.Error(w, "invalid track ID", http.StatusBadRequest)
 		return
 	}
 	if err := h.boards.AddTagToTicket(r.Context(), orgID, ticketID, tagID); err != nil {
-		serviceError(w, err, "failed to add label")
+		serviceError(w, err, "failed to add track")
 		return
 	}
 	ticket, _ := h.tickets.GetTicket(r.Context(), orgID, ticketID)
@@ -150,12 +150,12 @@ func (h *Handler) RemoveTagFromTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tagID, ok := pathUUID(w, r, "tagID")
+	tagID, ok := pathUUID(w, r, "trackID")
 	if !ok {
 		return
 	}
 	if err := h.boards.RemoveTagFromTicket(r.Context(), orgID, ticketID, tagID); err != nil {
-		serviceError(w, err, "failed to remove label")
+		serviceError(w, err, "failed to remove track")
 		return
 	}
 	ticket, _ := h.tickets.GetTicket(r.Context(), orgID, ticketID)

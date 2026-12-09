@@ -9,7 +9,7 @@
 {{$board := .Board}}
 
 <div class="flex-1 overflow-y-auto bg-base-100">
-<div class="max-w-[1320px] mx-auto px-8 py-6">
+<div class="max-w-[1320px] mx-auto px-4 sm:px-8 py-6">
 
   <!-- Page header -->
   <div class="flex items-end justify-between mb-6">
@@ -23,10 +23,10 @@
     <div class="flex items-center gap-2 shrink-0"></div>
   </div>
 
-  <div class="grid grid-cols-12 gap-4">
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
     <!-- Left column, 8 cols -->
-    <div class="col-span-8 flex flex-col gap-4">
+    <div class="lg:col-span-8 flex flex-col gap-4">
 
       {{if .NavActiveSprint}}
       {{$sp := .NavActiveSprint}}
@@ -207,7 +207,7 @@
     </div>
 
     <!-- Right column, 4 cols -->
-    <div class="col-span-4 flex flex-col gap-4">
+    <div class="lg:col-span-4 flex flex-col gap-4">
 
       <!-- My day -->
       <section class="bg-base-200 border border-base-300 rounded-md">

@@ -206,3 +206,43 @@ select.metasel option { background: #161b22; color: #e6edf3; }
   background-image: radial-gradient(circle, #30363d 1px, transparent 1px);
   background-size: 24px 24px;
 }
+
+/* Agent attribution. The tape marks anything an agent created or last changed.
+   agent-border does not recolor the card; upstream Docket has no orange card edge. */
+.agent-outline,
+.agent-border {
+  position: relative;
+}
+.agent-outline::before,
+.agent-border::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  padding: 2px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ff8c42 0 5px,
+    transparent 5px 10px
+  );
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* Comments, the activity log, and board cards use a 1px ring. */
+#ticket-activity .agent-outline::before,
+.agent-border::before {
+  inset: -2px;
+  padding: 1px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ff8c42 0 3px,
+    transparent 3px 6px
+  );
+}

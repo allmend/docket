@@ -43,6 +43,10 @@ func (h *Handler) CreateSprint(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) UpdateSprint(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
+	boardID, ok := pathUUID(w, r, "boardID")
+	if !ok {
+		return
+	}
 	sprintID, ok := pathUUID(w, r, "sprintID")
 	if !ok {
 		return
@@ -50,7 +54,7 @@ func (h *Handler) UpdateSprint(w http.ResponseWriter, r *http.Request) {
 	if !parseForm(w, r) {
 		return
 	}
-	_, err := h.boards.UpdateSprint(r.Context(), orgID, sprintID, r.FormValue("name"), r.FormValue("goal"), formDate(r, "start_date"), formDate(r, "end_date"))
+	_, err := h.boards.UpdateSprint(r.Context(), orgID, boardID, sprintID, r.FormValue("name"), r.FormValue("goal"), formDate(r, "start_date"), formDate(r, "end_date"))
 	if err != nil {
 		serviceError(w, err, "failed to update sprint")
 		return
@@ -69,7 +73,7 @@ func (h *Handler) StartSprint(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := h.boards.StartSprint(r.Context(), orgID, sprintID, formDate(r, "start_date"), formDate(r, "end_date")); err != nil {
+	if _, err := h.boards.StartSprint(r.Context(), orgID, boardID, sprintID, formDate(r, "start_date"), formDate(r, "end_date")); err != nil {
 		serviceError(w, err, "failed to start sprint")
 		return
 	}
@@ -87,7 +91,7 @@ func (h *Handler) CloseSprint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := service.UserIDFromContext(r.Context())
-	if _, err := h.boards.CloseSprint(r.Context(), orgID, sprintID, userID); err != nil {
+	if _, err := h.boards.CloseSprint(r.Context(), orgID, boardID, sprintID, userID); err != nil {
 		serviceError(w, err, "failed to close sprint")
 		return
 	}
@@ -104,7 +108,7 @@ func (h *Handler) DeleteSprint(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.boards.DeleteSprint(r.Context(), orgID, sprintID); err != nil {
+	if err := h.boards.DeleteSprint(r.Context(), orgID, boardID, sprintID); err != nil {
 		serviceError(w, err, "failed to delete sprint")
 		return
 	}

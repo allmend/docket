@@ -1,0 +1,58 @@
+{{define "settings-agent-stats-partial"}}
+<div id="settings-agent-stats">
+  {{$t := .Totals}}
+  {{if $t}}
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+    <div class="bg-base-200 border border-base-300 rounded-md px-3 py-2">
+      <div class="mono text-[12px] uppercase tracking-[0.16em] text-base-600">runs</div>
+      <div class="mono text-[18px] text-base-950 mt-0.5">{{$t.Runs}}</div>
+    </div>
+    <div class="bg-base-200 border border-base-300 rounded-md px-3 py-2">
+      <div class="mono text-[12px] uppercase tracking-[0.16em] text-base-600">tokens</div>
+      <div class="mono text-[18px] text-base-950 mt-0.5">{{$t.TokensDisplay}}</div>
+    </div>
+    <div class="bg-base-200 border border-base-300 rounded-md px-3 py-2">
+      <div class="mono text-[12px] uppercase tracking-[0.16em] text-base-600">wall time</div>
+      <div class="mono text-[18px] text-base-950 mt-0.5">{{$t.WallDisplay}}</div>
+    </div>
+    <div class="bg-base-200 border border-base-300 rounded-md px-3 py-2">
+      <div class="mono text-[12px] uppercase tracking-[0.16em] text-base-600">code runs</div>
+      <div class="mono text-[18px] text-base-950 mt-0.5">{{$t.CodeRuns}}</div>
+    </div>
+  </div>
+  {{end}}
+
+  {{if .Stats}}
+  <div class="bg-base-200 border border-base-300 rounded-md overflow-hidden overflow-x-auto">
+    <div class="grid grid-cols-[1fr_minmax(8rem,1fr)_4.5rem_5rem_5.5rem_6rem_4.5rem] gap-3 px-4 h-9 items-center bg-base-250/40 border-b border-base-300 min-w-[640px]">
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">agent</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">model</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">runs</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">tokens</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">wall</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">diff</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">code</span>
+    </div>
+    {{range .Stats}}
+    <div class="grid grid-cols-[1fr_minmax(8rem,1fr)_4.5rem_5rem_5.5rem_6rem_4.5rem] items-center gap-3 px-4 py-3 border-b border-base-300 hover:bg-base-250/30 min-w-[640px]">
+      <div class="min-w-0">
+        <div class="text-[14px] text-base-900 font-medium truncate">{{.AgentName}}</div>
+        <div class="mono text-[12px] text-base-600">@{{.AgentUsername}}</div>
+      </div>
+      <span class="mono text-[13px] text-base-800 truncate" title="{{.Model}}">{{.ModelLabel}}</span>
+      <span class="mono text-[13px] text-base-900">{{.Runs}}</span>
+      <span class="mono text-[13px] text-base-900">{{.TokensDisplay}}</span>
+      <span class="mono text-[13px] text-base-900">{{.WallDisplay}}</span>
+      <span class="mono text-[13px] text-base-800">{{if .DiffAdded}}<span class="text-success">+{{.DiffAdded}}</span> <span class="text-danger">−{{.DiffRemoved}}</span>{{else}}—{{end}}</span>
+      <span class="mono text-[13px] text-base-900">{{.CodeRuns}}</span>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="bg-base-200 border border-base-300 rounded-md py-8 text-center">
+    <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1">No reported runs</div>
+    <p class="text-[14px] text-base-700 max-w-[42ch] mx-auto">Agents can optionally POST run metadata (model, tokens, wall time, diff) on tickets. Nothing is required — this page only shows what they send.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

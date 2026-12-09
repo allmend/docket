@@ -6,6 +6,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// User kinds. Humans sign in with a password; agents only use API tokens.
+const (
+	UserKindHuman = "human"
+	UserKindAgent = "agent"
+)
+
 type User struct {
 	ID        uuid.UUID `json:"id"`
 	OrgID     uuid.UUID `json:"org_id"`
@@ -13,6 +19,7 @@ type User struct {
 	Name      string    `json:"name"`
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
+	Kind      string    `json:"kind"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	// DeactivatedAt is set while the account is switched off: the user cannot
@@ -23,6 +30,12 @@ type User struct {
 
 // IsActive reports whether the account may be used.
 func (u *User) IsActive() bool { return u.DeactivatedAt == nil }
+
+// IsAgent reports whether this principal is a machine agent, not a human.
+func (u *User) IsAgent() bool { return u != nil && u.Kind == UserKindAgent }
+
+// IsHuman reports whether this principal is a human user.
+func (u *User) IsHuman() bool { return u != nil && (u.Kind == "" || u.Kind == UserKindHuman) }
 
 type Org struct {
 	ID        uuid.UUID `json:"id"`

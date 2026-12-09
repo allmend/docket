@@ -63,6 +63,77 @@ Single binary. No JS framework. Server-side rendered. Fast.
 
 ---
 
+## Agent API
+
+Agents are first-class identities (not shared human accounts). An org admin creates them under **Settings → Agents**; each agent gets its own `dkt_…` API token. Actions run as that agent, and the UI outlines agent-authored changes in orange.
+
+Authenticate every request with:
+
+```http
+Authorization: Bearer dkt_…
+```
+
+Confirm identity:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8081/api/v1/me
+```
+
+Core routes (all under `/api/v1`):
+
+| Method | Path | Notes |
+|--------|------|--------|
+| GET | `/me` | Agent/human identity |
+| GET/POST | `/teams` | List / create workspaces |
+| GET | `/teams/{key}` | Team + **board** + **columns** |
+| GET/POST | `/teams/{key}/tickets` | List / create (`board_id`/`column_id` optional → defaults) |
+| GET/PUT/DELETE | `/tickets/{KEY-N}` | Get (incl. comments/history), update, delete |
+| POST | `/tickets/{KEY-N}/move` | `{ "column_id": "…" }` |
+| POST | `/tickets/{KEY-N}/close` | `{ "reason": "done" }` |
+| POST | `/tickets/{KEY-N}/reopen` | |
+| GET/POST | `/tickets/{KEY-N}/comments` | |
+| POST | `/tickets/{KEY-N}/tracks` | `{ "track_id": "…" }`. Ticket JSON lists them as `tracks`. |
+| DELETE | `/tickets/{KEY-N}/tracks/{id}` | |
+| GET/POST | `/teams/{key}/sprints` | |
+| POST | `/teams/{key}/sprints/{id}/start\|close` | |
+| GET | `/search?q=` | JSON ticket search |
+| GET | `/metrics` | Prometheus text (`metrics:read`+) |
+| GET/POST | `/tickets/{KEY-N}/runs` | Optional agent run metadata |
+| GET | `/agent-stats` | Org rollup by agent × model |
+
+Prefer Agents over personal API tokens for automations so history and comments stay attributable.
+
+### Optional run metadata
+
+Agents may report what they can measure after working a ticket. Nothing is required — omitted fields are simply missing from the UI and stats.
+
+```http
+POST /api/v1/tickets/ENG-42/runs
+```
+
+```json
+{
+  "model": "gpt-4.1",
+  "prompt_tokens": 1200,
+  "completion_tokens": 400,
+  "total_tokens": 1600,
+  "wall_ms": 3400,
+  "task_kind": "code",
+  "diff_added": 42,
+  "diff_removed": 7,
+  "files_changed": 3,
+  "summary": "Wired the filter",
+  "comment_id": "optional-uuid-of-a-comment-on-this-ticket",
+  "external_id": "optional-id-from-the-agent-runtime"
+}
+```
+
+`task_kind` is a short label. `code` is the only value with UI meaning (a “code” chip). Sending any of `diff_added` / `diff_removed` / `files_changed` also marks the run as code-related — no extra flag is required.
+
+The same object can be nested as `"run"` on ticket create/update and comment create. Org admins can see rollups under **Settings → Agent stats**.
+
+---
+
 ## Quick start
 
 The quickest way to self-host — Docker Compose:

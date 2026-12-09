@@ -122,14 +122,14 @@ func (h *Handler) TrackPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tagID, ok := pathUUID(w, r, "tagID")
+	tagID, ok := pathUUID(w, r, "trackID")
 	if !ok {
 		return
 	}
 
 	tag, err := h.boards.GetTag(r.Context(), orgID, tagID)
 	if err != nil {
-		http.Error(w, "tag not found", http.StatusNotFound)
+		http.Error(w, "track not found", http.StatusNotFound)
 		return
 	}
 
@@ -404,7 +404,7 @@ func (h *Handler) BoardDailyScrum(w http.ResponseWriter, r *http.Request) {
 	filters := model.DailyScrumFilters{
 		Q:                r.URL.Query().Get("q"),
 		AssigneeIDs:      r.URL.Query()["assignee_id"],
-		TagIDs:           r.URL.Query()["tag_id"],
+		TagIDs:           r.URL.Query()["track_id"],
 		Priorities:       r.URL.Query()["priority"],
 		FilterUnassigned: r.URL.Query().Get("unassigned") == "1",
 	}
@@ -436,7 +436,7 @@ func (h *Handler) BoardDailyScrumTickets(w http.ResponseWriter, r *http.Request)
 	filters := model.DailyScrumFilters{
 		Q:                r.URL.Query().Get("q"),
 		AssigneeIDs:      assigneeIDs,
-		TagIDs:           r.URL.Query()["tag_id"],
+		TagIDs:           r.URL.Query()["track_id"],
 		Priorities:       r.URL.Query()["priority"],
 		FilterUnassigned: r.URL.Query().Get("unassigned") == "1",
 	}

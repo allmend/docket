@@ -58,7 +58,10 @@ func TestEveryRouteDeclaresTier(t *testing.T) {
 // narrowing that set is a deliberate change to this list.
 func TestAdminRoutes(t *testing.T) {
 	want := []string{
+		"POST /settings/agents",
+		"POST /settings/agents/{userID}/token",
 		"POST /settings/members",
+		"PUT /settings/agents/{userID}/active",
 		"PUT /settings/members/{userID}/active",
 		"PUT /settings/members/{userID}/password",
 		"PUT /settings/members/{userID}/role",

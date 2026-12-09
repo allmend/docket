@@ -8,15 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Settings → Agents creates a machine agent and shows its API token once. Agents sign in with that token only. Rotate the token or deactivate the agent from the same tab. A run report (model, tokens, time) can be attached to a ticket, and agent-touched tickets are outlined.
+- The JSON API can list and change columns and sprints, comment, link tickets, add and remove tracks, close or move a ticket, search, and record an agent run.
 - Change your own password on your profile page (`/me`). It asks for the current password, and signs you out everywhere except the browser you changed it in.
 - Admins can set a member's password and deactivate or reactivate a member under Settings → Members. A deactivated member cannot sign in, their sessions end, and the API tokens they created are revoked; their tickets and comments stay. The last active admin cannot be deactivated, and you cannot deactivate yourself.
 - `docs/operations.md`: accounts and passwords, including how to recover when no admin can sign in.
 
 ### Changed
+- Ticket JSON lists labels as `tracks`, and the request field is `track_id`, matching the UI.
 - New passwords must be at least 12 characters and at most 72 bytes. Existing passwords and `SEED_PASSWORD` are not affected.
 - Deactivated members no longer appear when searching for people to mention, assign or add to a workspace.
 
 ### Security
+- An API token stays a member even when its owner is an admin. An agent cannot be given a password, a role change, or a browser session. Renaming or deleting a column, changing a sprint, and attaching a track apply only to the board named in the request.
 - Docket refuses to start with the `JWT_SECRET` or `SEED_PASSWORD` values that `.env.example` used to ship, and the example now leaves both blank. Anyone who copied the old example into `.env` signed sessions with a published key: generate a new secret with `openssl rand -hex 32`.
 
 ### Removed

@@ -20,11 +20,16 @@ func (h *Handler) SettingsPage(w http.ResponseWriter, r *http.Request) {
 
 	members, _ := h.tokens.ListMembers(r.Context(), orgID)
 	tokenList := h.tokenList(r, orgID)
+	agents := h.agentRows(r, orgID)
+	stats, _ := h.comments.AgentRunStats(r.Context(), orgID)
 
 	h.render(w, "settings.html", h.pageData(r, map[string]any{
-		"Members": members,
-		"Tokens":  tokenList,
-		"Tab":     tab,
+		"Members":          members,
+		"Tokens":           tokenList,
+		"Agents":           agents,
+		"AgentStats":       stats,
+		"AgentStatsTotals": agentStatsTotals(stats),
+		"Tab":              tab,
 		// settings.html is shared with the workspace-settings branch; this is
 		// the org-level view, which has no team, tracks or columns.
 		"Team":    nil,
@@ -32,6 +37,131 @@ func (h *Handler) SettingsPage(w http.ResponseWriter, r *http.Request) {
 		"Columns": nil,
 		"Board":   nil,
 	}))
+}
+
+func agentStatsTotals(rows []model.AgentRunStats) map[string]any {
+	if len(rows) == 0 {
+		return nil
+	}
+	var runs, code int
+	var tokens, wall int64
+	for _, r := range rows {
+		runs += r.Runs
+		code += r.CodeRuns
+		tokens += r.TotalTokens
+		wall += r.WallMs
+	}
+	sum := model.AgentRunStats{TotalTokens: tokens, WallMs: wall}
+	return map[string]any{
+		"Runs":          runs,
+		"CodeRuns":      code,
+		"TokensDisplay": sum.TokensDisplay(),
+		"WallDisplay":   sum.WallDisplay(),
+	}
+}
+
+func (h *Handler) agentRows(r *http.Request, orgID uuid.UUID) []map[string]any {
+	agents, _ := h.tokens.ListAgents(r.Context(), orgID)
+	out := make([]map[string]any, 0, len(agents))
+	for _, a := range agents {
+		tokens, _ := h.tokens.ListForUser(r.Context(), orgID, a.ID)
+		var active *model.APIToken
+		for i := range tokens {
+			if !tokens[i].IsRevoked() {
+				t := tokens[i]
+				active = &t
+				break
+			}
+		}
+		out = append(out, map[string]any{
+			"User":  a,
+			"Token": active,
+		})
+	}
+	return out
+}
+
+func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
+	orgID := service.OrgIDFromContext(r.Context())
+	if !parseForm(w, r) {
+		return
+	}
+	plaintext, agent, _, err := h.tokens.CreateAgent(r.Context(), orgID, r.FormValue("username"), r.FormValue("name"))
+	if err != nil {
+		if errors.Is(err, service.ErrUserExists) || errors.Is(err, service.ErrInvalidInput) {
+			h.renderAgents(w, r, err.Error(), "", "")
+			return
+		}
+		slog.Error("create agent", "org_id", orgID, "err", err)
+		http.Error(w, "failed to create agent", http.StatusInternalServerError)
+		return
+	}
+	_ = agent
+	h.renderAgents(w, r, "", plaintext, "")
+}
+
+func (h *Handler) RegenerateAgentToken(w http.ResponseWriter, r *http.Request) {
+	orgID := service.OrgIDFromContext(r.Context())
+	agentID, ok := pathUUID(w, r, "userID")
+	if !ok {
+		return
+	}
+	plaintext, _, err := h.tokens.RegenerateAgentToken(r.Context(), orgID, agentID)
+	if err != nil {
+		serviceError(w, err, "failed to regenerate token")
+		return
+	}
+	h.renderAgents(w, r, "", plaintext, "")
+}
+
+func (h *Handler) SetAgentActive(w http.ResponseWriter, r *http.Request) {
+	orgID := service.OrgIDFromContext(r.Context())
+	actorID := service.UserIDFromContext(r.Context())
+	targetID, ok := pathUUID(w, r, "userID")
+	if !ok {
+		return
+	}
+	if !parseForm(w, r) {
+		return
+	}
+	var active bool
+	switch r.FormValue("active") {
+	case "true":
+		active = true
+	case "false":
+		active = false
+	default:
+		http.Error(w, "active must be true or false", http.StatusBadRequest)
+		return
+	}
+	u := h.auth.GetUser(r.Context(), orgID, targetID)
+	if u == nil || !u.IsAgent() {
+		http.Error(w, "agent not found", http.StatusNotFound)
+		return
+	}
+	if err := h.auth.SetMemberActive(r.Context(), orgID, actorID, targetID, active); err != nil {
+		if errors.Is(err, service.ErrInvalidInput) {
+			h.renderAgents(w, r, inputMessage(err), "", "")
+			return
+		}
+		serviceError(w, err, "failed to update agent")
+		return
+	}
+	notice := "Agent deactivated. Its API tokens have been revoked."
+	if active {
+		notice = "Agent reactivated. Mint a new token to restore access."
+	}
+	h.renderAgents(w, r, "", "", notice)
+}
+
+func (h *Handler) renderAgents(w http.ResponseWriter, r *http.Request, errMsg, plaintext, notice string) {
+	orgID := service.OrgIDFromContext(r.Context())
+	h.render(w, "settings-agents-partial.html", map[string]any{
+		"Agents":    h.agentRows(r, orgID),
+		"Error":     errMsg,
+		"Plaintext": plaintext,
+		"Notice":    notice,
+	})
 }
 
 // tokenList loads the org's API tokens with Revocable stamped for the viewer, so

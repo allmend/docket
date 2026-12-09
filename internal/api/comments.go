@@ -118,6 +118,7 @@ func (h *Handler) UpdateComment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.stampCommentEditable(r, comment)
+	h.stampCommentRun(r, comment)
 	h.render(w, "comment.html", comment)
 }
 
@@ -153,5 +154,22 @@ func (h *Handler) CommentView(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.stampCommentEditable(r, comment)
+	h.stampCommentRun(r, comment)
 	h.render(w, "comment.html", comment)
+}
+
+func (h *Handler) stampCommentRun(r *http.Request, c *model.Comment) {
+	if c == nil {
+		return
+	}
+	orgID := service.OrgIDFromContext(r.Context())
+	runs, err := h.comments.ListAgentRuns(r.Context(), orgID, c.TicketID)
+	if err != nil {
+		return
+	}
+	for i := range runs {
+		if runs[i].CommentID != nil && *runs[i].CommentID == c.ID {
+			c.Run = &runs[i]
+		}
+	}
 }
