@@ -7,21 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Added
+- Epics: a container for the tickets of a larger piece of work. An epic has a number, description, comments, links and an optional lead, and shows how many of its tickets are done. A ticket is part of at most one epic, set under **Part of** on the ticket, in the New Ticket dialog or on the epic's page, and the epic can be in another workspace. Tickets closed for another reason than done don't count. Epics are not on the board, in the backlog or in sprints, and no ticket count or metric includes them.
+- The roadmap lists the workspace's epics with their progress, and is where you create one. It is back in the sidebar, also for boards without sprints.
+- The sidebar lists the workspace's open epics, each with a bar showing how many of its tickets are done.
+- The board can be filtered by epic.
+- API: `GET` and `POST /api/v1/teams/{key}/epics`, and `GET`, `PUT` and `DELETE /api/v1/epics/{ref}`. Tickets have `kind`, `epic_id`, `epic` and `epic_title`, and accept `epic` (such as `"BE-12"`, or `""` for none) when created or updated.
 - Change your own password on your profile page (`/me`). It asks for the current password, and signs you out everywhere except the browser you changed it in.
 - Admins can set a member's password and deactivate or reactivate a member under Settings → Members. A deactivated member cannot sign in, their sessions end, and the API tokens they created are revoked; their tickets and comments stay. The last active admin cannot be deactivated, and you cannot deactivate yourself.
 - `docs/operations.md`: accounts and passwords, including how to recover when no admin can sign in.
 - `contrib/grafana/`: Grafana dashboards. Delivery shows sprint burndown, scope, cumulative flow, backlog and velocity per team. Service shows HTTP traffic, latency and the Go runtime. `contrib/README.md` explains what to scrape. They are not shipped in the image.
 
 ### Changed
+- Board filters are always visible in a bar above the columns, on Kanban and Blank boards too, instead of behind a Filter button on the sprint board. Each filter takes several values and shows what is selected; a ticket has to match all the filters in use. **Clear filters** resets them.
+- The **Manage columns** button is on the sprint board too, at the end of the filter bar on every board.
+- Columns are reordered by dragging in Settings → Columns, or with the arrow keys on a column's handle, instead of with left and right buttons.
+- Stand-up: `j`, `Enter` and **Next person** count the person you leave as having spoken. **Pass** (`p`) comes back to a person after everyone else, and **Skip** (`s`) is for someone who is out: done, without having spoken. `k` goes back and undoes the last step, and `q` returns to the board. A clock starts with the first person, and the round ends on an **All done** page with the total time.
+- Tags are no longer in the sidebar. A tag's page is linked from Settings → Tags.
+- Tracks are now called tags, as they always were in the API. Existing tracks keep their name, color, description and tickets, and old links redirect.
+- "My issues" is now "My tickets", at `/my-tickets`.
 - New passwords must be at least 12 characters and at most 72 bytes. Existing passwords and `SEED_PASSWORD` are not affected.
 - Deactivated members no longer appear when searching for people to mention, assign or add to a workspace.
+- Regular text uses the reader's system font (Tailwind's default) instead of IBM Plex Sans, which is no longer bundled.
 - Monospace text (code, IDs, counts, timestamps) uses Open Mono instead of IBM Plex Mono, with a dotted zero and no programming ligatures. Code blocks now render at the same size as the text around them.
+
+### Fixed
+- Fields that open on click (Add link, Add criterion, a ticket's title, the New Ticket title, the note when closing as Other, a retro card) get the keyboard focus, as they were meant to. Before, what you typed went to the page, where an "n" opened New Ticket.
 
 ### Security
 - Docket refuses to start with the `JWT_SECRET` or `SEED_PASSWORD` values that `.env.example` used to ship, and the example now leaves both blank. Anyone who copied the old example into `.env` signed sessions with a published key: generate a new secret with `openssl rand -hex 32`.
 
 ### Removed
+- The lead on a track (now tag). Leads are no longer shown, and the API's tags no longer have `lead_user_id`, which the API never filled in. The stored values stay in the database until a later release removes the column.
 - A stray macOS build of the server (`serve`, 33 MB) was committed to the repository root by mistake; it is gone from `main` and its history.
 
 ## [0.19.1] - 2026-10-21
@@ -430,7 +449,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial public release: teams, Scrum and Kanban boards, sprints, backlog, tickets, and the core Scrum workflow.
 
-[Unreleased]: https://github.com/allmend/docket/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/allmend/docket/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/allmend/docket/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/allmend/docket/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/allmend/docket/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/allmend/docket/compare/v0.17.0...v0.18.0
