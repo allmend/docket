@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - New passwords must be at least 12 characters and at most 72 bytes. Existing passwords and `SEED_PASSWORD` are not affected.
 - Deactivated members no longer appear when searching for people to mention, assign or add to a workspace.
+- Monospace text (code, IDs, counts, timestamps) uses Open Mono instead of IBM Plex Mono, with a dotted zero and no programming ligatures. Code blocks now render at the same size as the text around them.
 
 ### Security
 - Docket refuses to start with the `JWT_SECRET` or `SEED_PASSWORD` values that `.env.example` used to ship, and the example now leaves both blank. Anyone who copied the old example into `.env` signed sessions with a published key: generate a new secret with `openssl rand -hex 32`.
