@@ -195,13 +195,9 @@ make assets
 go run ./cmd/serve
 ```
 
-On first start, a default org and admin user are created automatically:
+Copy `.env.example` to `.env` and fill in `JWT_SECRET` and `SEED_PASSWORD` first. On first start Docket creates the org `allmend` and the user `admin` with that password.
 
-```
-org slug: allmend
-username: admin
-password: changeme
-```
+`make demo` runs Docket on [sample data](docs/sample-data.md) in a separate database.
 
 To watch for CSS/JS changes during development:
 

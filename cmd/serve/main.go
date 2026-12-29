@@ -35,6 +35,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(runHealthcheck(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "seed-demo" {
+		os.Exit(runSeedDemo())
+	}
 
 	mode := flag.String("mode", "all", "Run mode: all | api | worker")
 	migrateOnly := flag.Bool("migrate-only", false, "Run migrations and exit")

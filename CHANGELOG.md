@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `docket seed-demo` fills an empty database with sample data: four workspaces, six members, finished, active and planned sprints, retros and epics. `make demo` runs Docket on it in a separate database. See `docs/sample-data.md`.
+- `CONTRIBUTING.md`: how documentation is written.
+
+### Fixed
+- The README and `CONTRIBUTING.md` said the first admin's password is `changeme`, which Docket refuses. It is `SEED_PASSWORD`.
+
 ## [0.20.0] - 2026-12-29
 
 ### Added
