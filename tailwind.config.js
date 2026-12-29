@@ -51,7 +51,6 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans"', "system-ui", "sans-serif"],
         mono: ['"Open Mono"', "ui-monospace", "monospace"],
       },
       borderRadius: {
