@@ -1,6 +1,6 @@
 .claude
 .env
-docket
+/docket
 tmp/
 .tmp/
 TODO
@@ -11,4 +11,4 @@ node_modules/
 notes/
 CLAUDE.md
 .DS_Store
-serve
+/serve
