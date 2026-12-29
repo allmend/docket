@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Change your own password on your profile page (`/me`). It asks for the current password, and signs you out everywhere except the browser you changed it in.
 - Admins can set a member's password and deactivate or reactivate a member under Settings → Members. A deactivated member cannot sign in, their sessions end, and the API tokens they created are revoked; their tickets and comments stay. The last active admin cannot be deactivated, and you cannot deactivate yourself.
 - `docs/operations.md`: accounts and passwords, including how to recover when no admin can sign in.
+- `contrib/grafana/`: Grafana dashboards. Delivery shows sprint burndown, scope, cumulative flow, backlog and velocity per team. Service shows HTTP traffic, latency and the Go runtime. `contrib/README.md` explains what to scrape. They are not shipped in the image.
 
 ### Changed
 - New passwords must be at least 12 characters and at most 72 bytes. Existing passwords and `SEED_PASSWORD` are not affected.
