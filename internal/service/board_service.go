@@ -64,6 +64,10 @@ func annotateTickets(tickets []model.Ticket, assignees map[uuid.UUID][]model.Use
 	}
 }
 
+func (s *BoardService) annotateAgentFlags(ctx context.Context, orgID uuid.UUID, tickets []model.Ticket) {
+	_ = s.store.MarkTicketAgentFlags(ctx, orgID, tickets)
+}
+
 func (s *BoardService) GetBoard(ctx context.Context, orgID, boardID uuid.UUID) (*model.Board, error) {
 	return s.store.GetBoard(ctx, orgID, boardID)
 }
@@ -160,6 +164,7 @@ func (s *BoardService) GetBoardView(ctx context.Context, orgID, boardID uuid.UUI
 				return nil, fmt.Errorf("list sprint tickets: %w", err)
 			}
 			annotateTickets(tickets, assigneesByTicket, tagsByTicket, blockedBy, waitingOn)
+			s.annotateAgentFlags(ctx, orgID, tickets)
 			byCol := make(map[uuid.UUID][]model.Ticket)
 			for _, t := range tickets {
 				byCol[t.ColumnID] = append(byCol[t.ColumnID], t)
@@ -174,6 +179,7 @@ func (s *BoardService) GetBoardView(ctx context.Context, orgID, boardID uuid.UUI
 		// For planning sprints, load and bucket their tickets so planning work persists on refresh.
 		backlogTickets, _ := s.store.ListBacklogTickets(ctx, orgID, boardID)
 		annotateTickets(backlogTickets, assigneesByTicket, tagsByTicket, blockedBy, waitingOn)
+		s.annotateAgentFlags(ctx, orgID, backlogTickets)
 		view.Columns = append(view.Columns, model.ColumnView{
 			Column:    model.Column{Name: "Backlog"},
 			Tickets:   backlogTickets,
@@ -191,6 +197,7 @@ func (s *BoardService) GetBoardView(ctx context.Context, orgID, boardID uuid.UUI
 		if planningSprint != nil {
 			planningTickets, _ := s.store.ListSprintTickets(ctx, orgID, planningSprint.ID)
 			annotateTickets(planningTickets, assigneesByTicket, tagsByTicket, blockedBy, waitingOn)
+			s.annotateAgentFlags(ctx, orgID, planningTickets)
 			byCol := make(map[uuid.UUID][]model.Ticket)
 			for _, t := range planningTickets {
 				byCol[t.ColumnID] = append(byCol[t.ColumnID], t)
@@ -217,6 +224,7 @@ func (s *BoardService) GetBoardView(ctx context.Context, orgID, boardID uuid.UUI
 	blockedBy, _ := s.store.BulkGetBlockedBy(ctx, orgID, boardID)
 	waitingOn, _ := s.store.BulkGetWaitingOn(ctx, orgID, boardID)
 	annotateTickets(tickets, assigneesByTicket, tagsByTicket, blockedBy, waitingOn)
+	s.annotateAgentFlags(ctx, orgID, tickets)
 	byCol := make(map[uuid.UUID][]model.Ticket)
 	for _, t := range tickets {
 		byCol[t.ColumnID] = append(byCol[t.ColumnID], t)
@@ -259,9 +267,21 @@ func (s *BoardService) AddColumn(ctx context.Context, orgID, boardID uuid.UUID, 
 	return s.store.CreateColumn(ctx, orgID, boardID, name, maxPos+1000)
 }
 
-func (s *BoardService) RenameColumn(ctx context.Context, orgID, columnID uuid.UUID, name string) (*model.Column, error) {
+// requireBoard rejects a column or sprint that is not on the board named by
+// the request. Callers map pgx.ErrNoRows to 404.
+func requireBoard(resourceBoard, requestedBoard uuid.UUID) error {
+	if resourceBoard != requestedBoard {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (s *BoardService) RenameColumn(ctx context.Context, orgID, boardID, columnID uuid.UUID, name string) (*model.Column, error) {
 	col, err := s.store.GetColumn(ctx, orgID, columnID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBoard(col.BoardID, boardID); err != nil {
 		return nil, err
 	}
 	if isDone(col.Name) {
@@ -296,9 +316,12 @@ func (s *BoardService) MoveColumn(ctx context.Context, orgID, boardID, columnID 
 // DeleteColumn removes an empty, non-Done column. A board keeps at least one
 // column — the first column is the default drop target for new tickets — and a
 // column still holding tickets can't go, since tickets.column_id references it.
-func (s *BoardService) DeleteColumn(ctx context.Context, orgID, columnID uuid.UUID) error {
+func (s *BoardService) DeleteColumn(ctx context.Context, orgID, boardID, columnID uuid.UUID) error {
 	col, err := s.store.GetColumn(ctx, orgID, columnID)
 	if err != nil {
+		return err
+	}
+	if err := requireBoard(col.BoardID, boardID); err != nil {
 		return err
 	}
 	if isDone(col.Name) {
@@ -367,12 +390,15 @@ func (s *BoardService) CreateSprint(ctx context.Context, orgID, boardID, userID 
 	return s.store.CreateSprint(ctx, orgID, boardID, userID, name, goal, startDate, endDate)
 }
 
-func (s *BoardService) UpdateSprint(ctx context.Context, orgID, sprintID uuid.UUID, name, goal string, startDate, endDate *time.Time) (*model.Sprint, error) {
+func (s *BoardService) UpdateSprint(ctx context.Context, orgID, boardID, sprintID uuid.UUID, name, goal string, startDate, endDate *time.Time) (*model.Sprint, error) {
 	if err := validateSprintDates(startDate, endDate); err != nil {
 		return nil, err
 	}
 	sp, err := s.store.GetSprint(ctx, orgID, sprintID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBoard(sp.BoardID, boardID); err != nil {
 		return nil, err
 	}
 	// Completed sprints are read-only: their dates feed the timebox metrics.
@@ -386,9 +412,12 @@ func (s *BoardService) UpdateSprint(ctx context.Context, orgID, sprintID uuid.UU
 // Only one sprint may be active at a time — the DB unique partial index enforces this.
 // When the planning duration picker sends start/end, they are applied so the
 // board header can show real "day N of M" progress.
-func (s *BoardService) StartSprint(ctx context.Context, orgID, sprintID uuid.UUID, startDate, endDate *time.Time) (*model.Sprint, error) {
+func (s *BoardService) StartSprint(ctx context.Context, orgID, boardID, sprintID uuid.UUID, startDate, endDate *time.Time) (*model.Sprint, error) {
 	sp, err := s.store.GetSprint(ctx, orgID, sprintID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBoard(sp.BoardID, boardID); err != nil {
 		return nil, err
 	}
 	if sp.Status != model.SprintStatusPlanning {
@@ -417,9 +446,12 @@ func (s *BoardService) StartSprint(ctx context.Context, orgID, sprintID uuid.UUI
 // blocker finished. All of it runs in one transaction: as separate statements a
 // failure midway left a sprint half-closed — say, tickets back in the backlog
 // but the sprint still active, so a retry snapshotted without them.
-func (s *BoardService) CloseSprint(ctx context.Context, orgID, sprintID, actorID uuid.UUID) (*model.Sprint, error) {
+func (s *BoardService) CloseSprint(ctx context.Context, orgID, boardID, sprintID, actorID uuid.UUID) (*model.Sprint, error) {
 	sp, err := s.store.GetSprint(ctx, orgID, sprintID)
 	if err != nil {
+		return nil, err
+	}
+	if err := requireBoard(sp.BoardID, boardID); err != nil {
 		return nil, err
 	}
 	if sp.Status != model.SprintStatusActive {
@@ -470,9 +502,12 @@ func (s *BoardService) CloseSprint(ctx context.Context, orgID, sprintID, actorID
 // back to the backlog (sprint_id is ON DELETE SET NULL). Active and completed
 // sprints carry the team's record — completed ones are read-only — so they
 // can only be closed, never deleted.
-func (s *BoardService) DeleteSprint(ctx context.Context, orgID, sprintID uuid.UUID) error {
+func (s *BoardService) DeleteSprint(ctx context.Context, orgID, boardID, sprintID uuid.UUID) error {
 	sp, err := s.store.GetSprint(ctx, orgID, sprintID)
 	if err != nil {
+		return err
+	}
+	if err := requireBoard(sp.BoardID, boardID); err != nil {
 		return err
 	}
 	if !sp.Status.IsPlanning() {

@@ -1,8 +1,9 @@
 {{define "comment"}}
-<div class="relative" id="comment-{{.ID}}">
-  <span class="absolute -left-[18px] top-1 w-3 h-3 rounded-full bg-track-teal ring-2 ring-base-100"></span>
+<div class="relative group" id="comment-{{.ID}}">
+  <span class="absolute -left-[18px] top-1 w-3 h-3 rounded-full {{if .AuthorIsAgent}}bg-agent{{else}}bg-track-teal{{end}} ring-2 ring-base-100"></span>
   <div class="text-[13px] text-base-700 mb-1 flex items-center gap-2">
     <span class="text-base-900 font-medium">{{.AuthorName}}</span>
+    {{if .AuthorIsAgent}}<span class="inline-flex items-center px-1 h-4 rounded-sm border border-agent/40 bg-agent/10 mono text-[10px] uppercase tracking-wider text-agent">Agent</span>{{end}}
     <span>commented</span>
     <span>-</span>
     <span>{{timeAgo .CreatedAt}}</span>
@@ -19,8 +20,9 @@
             class="text-base-600 hover:text-danger mono text-[12px] opacity-0 group-hover:opacity-100">delete</button>
     {{end}}
   </div>
-  <div class="prose prose-sm prose-invert max-w-none bg-base-150 border border-base-300 rounded p-3 text-[14px] text-base-800 leading-relaxed [&_a]:text-primary-400 [&_a]:hover:underline shadow-sunk group">
+  <div class="prose prose-sm prose-invert max-w-none bg-base-150 border border-base-300 rounded p-3 text-[14px] text-base-800 leading-relaxed [&_a]:text-primary-400 [&_a]:hover:underline shadow-sunk {{if .AuthorIsAgent}}agent-outline{{end}}">
     {{.BodyHTML}}
   </div>
+  {{if .Run}}{{template "agent-run-meta" .Run}}{{end}}
 </div>
 {{end}}

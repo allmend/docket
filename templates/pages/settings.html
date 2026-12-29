@@ -11,7 +11,7 @@
 {{$team := .Team}}
 {{$tab := .Tab}}
 <div class="flex-1 overflow-y-auto">
-  <div class="max-w-[1100px] mx-auto px-8 py-6">
+  <div class="max-w-[1100px] mx-auto px-4 sm:px-8 py-6">
 
     {{if $team}}
     <div class="mb-6">
@@ -20,24 +20,26 @@
     </div>
     {{end}}
 
-    <div class="grid grid-cols-[180px_1fr] gap-8 items-start">
-      <!-- Settings sub-nav -->
-      <nav class="space-y-0.5 sticky top-0">
+    <div class="grid grid-cols-1 md:grid-cols-[180px_1fr] gap-4 md:gap-8 items-start">
+      <!-- Settings sub-nav: horizontal strip on mobile, sticky rail from md -->
+      <nav class="flex md:block gap-1 overflow-x-auto pb-1 md:pb-0 md:space-y-0.5 sticky top-0 -mx-1 px-1 md:mx-0 md:px-0">
         {{if $team}}
-        <a href="?tab=general" class="block px-3 py-1.5 rounded text-[14px] {{if eq $tab "general"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">General</a>
-        <a href="?" class="block px-3 py-1.5 rounded text-[14px] {{if or (eq $tab "") (eq $tab "members")}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Members</a>
-        <a href="?tab=tracks" class="block px-3 py-1.5 rounded text-[14px] {{if eq $tab "tracks"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Tracks</a>
-        <a href="?tab=columns" class="block px-3 py-1.5 rounded text-[14px] {{if eq $tab "columns"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Columns</a>
-        <a href="?tab=sprint" class="block px-3 py-1.5 rounded text-[14px] {{if eq $tab "sprint"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Sprint defaults</a>
-        <a class="block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Integrations</a>
-        <a class="block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Notifications</a>
-        <div class="h-px bg-base-300 my-2 mx-3"></div>
-        <a href="?tab=danger" class="block px-3 py-1.5 rounded text-[14px] {{if eq $tab "danger"}}text-danger bg-danger/10 border-l-2 border-danger -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Danger zone</a>
+        <a href="?tab=general" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq $tab "general"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">General</a>
+        <a href="?" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if or (eq $tab "") (eq $tab "members")}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Members</a>
+        <a href="?tab=tracks" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq $tab "tracks"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Tracks</a>
+        <a href="?tab=columns" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq $tab "columns"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Columns</a>
+        <a href="?tab=sprint" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq $tab "sprint"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Sprint defaults</a>
+        <a class="shrink-0 whitespace-nowrap hidden md:block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Integrations</a>
+        <a class="shrink-0 whitespace-nowrap hidden md:block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Notifications</a>
+        <div class="hidden md:block h-px bg-base-300 my-2 mx-3"></div>
+        <a href="?tab=danger" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq $tab "danger"}}text-danger bg-danger/10 md:border-l-2 border-b-2 md:border-b-0 border-danger md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Danger zone</a>
         {{else}}
-        <div class="mono text-[12px] uppercase tracking-[0.18em] text-base-600 px-3 mb-2">Account</div>
-        <a href="?tab=tokens" class="block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "tokens"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">API tokens</a>
-        <a href="?tab=members" class="block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "members"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Members</a>
-        <a href="?tab=about" class="block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "about"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">About</a>
+        <div class="hidden md:block mono text-[12px] uppercase tracking-[0.18em] text-base-600 px-3 mb-2">Account</div>
+        <a href="?tab=tokens" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "tokens"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">API tokens</a>
+        <a href="?tab=agents" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "agents"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Agents</a>
+        <a href="?tab=agent-stats" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "agent-stats"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Agent stats</a>
+        <a href="?tab=members" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "members"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">Members</a>
+        <a href="?tab=about" class="shrink-0 whitespace-nowrap block px-3 py-1.5 rounded text-[14px] {{if eq .Tab "about"}}text-base-950 bg-base-200 md:border-l-2 border-b-2 md:border-b-0 border-primary-500 md:-ml-[1px]{{else}}text-base-700 hover:text-base-900 hover:bg-base-200{{end}} cursor-pointer">About</a>
         <div class="h-px bg-base-300 my-1.5 mx-3"></div>
         <a class="block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Integrations</a>
         <a class="block px-3 py-1.5 rounded text-[14px] text-base-500 cursor-not-allowed select-none">Billing</a>
@@ -208,11 +210,27 @@
           </div>
         </div>
         {{template "settings-members-partial" (dict "Members" .Members "CurrentUser" .CurrentUser "Error" "" "Notice" "")}}
+        {{else if eq .Tab "agents"}}
+        <div class="flex items-end justify-between mb-4">
+          <div>
+            <h2 class="text-[17px] font-semibold tracking-tightish text-base-950">Agents</h2>
+            <div class="mono text-[14px] text-base-700 mt-0.5">Machine identities for API automations — separate from human members. <a href="?tab=agent-stats" class="text-primary-400 hover:underline">Usage stats</a></div>
+          </div>
+        </div>
+        {{template "settings-agents-partial" (dict "Agents" .Agents "Error" "" "Plaintext" "" "Notice" "")}}
+        {{else if eq .Tab "agent-stats"}}
+        <div class="flex items-end justify-between mb-4">
+          <div>
+            <h2 class="text-[17px] font-semibold tracking-tightish text-base-950">Agent stats</h2>
+            <div class="mono text-[14px] text-base-700 mt-0.5">Reported usage rolled up by agent and model — only what agents choose to send</div>
+          </div>
+        </div>
+        {{template "settings-agent-stats-partial" (dict "Stats" .AgentStats "Totals" .AgentStatsTotals)}}
         {{else}}
         <div class="flex items-end justify-between mb-4">
           <div>
             <h2 class="text-[17px] font-semibold tracking-tightish text-base-950">API tokens</h2>
-            <div class="mono text-[14px] text-base-700 mt-0.5">Read and write access to the Docket API</div>
+            <div class="mono text-[14px] text-base-700 mt-0.5">Personal tokens for humans. Prefer <a href="?tab=agents" class="text-primary-400 hover:underline">Agents</a> for automations.</div>
           </div>
         </div>
         {{template "settings-tokens-partial" (dict "Tokens" .Tokens "NewToken" nil "Plaintext" "")}}

@@ -100,9 +100,10 @@ func (s *Store) TouchAPIToken(ctx context.Context, tokenID uuid.UUID) error {
 }
 
 func (s *Store) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]model.User, error) {
+	// Members UI is humans only — agents have their own settings tab.
 	rows, err := s.replica.Query(ctx,
-		`SELECT id, org_id, username, name, email, role, created_at, updated_at, deactivated_at
-		 FROM users WHERE org_id = $1 ORDER BY name`,
+		`SELECT `+userCols+`
+		 FROM users WHERE org_id = $1 AND kind = 'human' ORDER BY name`,
 		orgID,
 	)
 	if err != nil {
@@ -113,10 +114,57 @@ func (s *Store) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]model.Us
 	var out []model.User
 	for rows.Next() {
 		var u model.User
-		if err := rows.Scan(&u.ID, &u.OrgID, &u.Username, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeactivatedAt); err != nil {
+		if err := scanUser(rows, &u); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// ListAgents returns machine agent users in the org.
+func (s *Store) ListAgents(ctx context.Context, orgID uuid.UUID) ([]model.User, error) {
+	rows, err := s.replica.Query(ctx,
+		`SELECT `+userCols+`
+		 FROM users WHERE org_id = $1 AND kind = 'agent' ORDER BY name`,
+		orgID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.User
+	for rows.Next() {
+		var u model.User
+		if err := scanUser(rows, &u); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// ListAPITokensForUser returns tokens owned by a specific user (agent identity).
+func (s *Store) ListAPITokensForUser(ctx context.Context, orgID, userID uuid.UUID) ([]model.APIToken, error) {
+	rows, err := s.replica.Query(ctx,
+		`SELECT `+tokenCols+` FROM api_tokens
+		 WHERE org_id = $1 AND created_by = $2
+		 ORDER BY created_at DESC`,
+		orgID, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []model.APIToken
+	for rows.Next() {
+		var t model.APIToken
+		if err := scanToken(rows, &t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
 	}
 	return out, rows.Err()
 }

@@ -119,10 +119,10 @@
   {{else}}
 
   <!-- Split: participants + speaker panel -->
-  <div class="flex-1 grid grid-cols-[300px_1fr] min-h-0">
+  <div class="flex-1 grid grid-cols-1 md:grid-cols-[240px_1fr] lg:grid-cols-[300px_1fr] min-h-0">
 
     <!-- Left: participant rail -->
-    <div class="border-r border-base-300 overflow-y-auto bg-base-100 flex flex-col">
+    <div class="border-b md:border-b-0 md:border-r border-base-300 overflow-y-auto bg-base-100 flex flex-col max-h-[36vh] md:max-h-none">
       <div class="sticky top-0 bg-base-100/95 backdrop-blur px-3 h-9 flex items-center justify-between border-b border-base-300 z-10">
         <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">round · {{$rounds}}</span>
         <span class="inline-flex items-center gap-1 mono text-[12px] text-base-600" title="Move between people">

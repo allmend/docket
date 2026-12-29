@@ -4,6 +4,7 @@
 {{/* Points are locked while the ticket is in a started (active) sprint — re-estimating
      mid-sprint breaks the commitment. Change it from the Backlog view instead. */}}
 {{$sprintActive := .SprintActive}}
+{{$af := .AgentFields}}
 <div class="flex flex-col h-full w-full overflow-hidden">
 
   <!-- header -->
@@ -58,17 +59,23 @@
   </header>
 
   <!-- body -->
-  <div class="flex-1 min-h-0 overflow-hidden grid grid-cols-[1fr_280px]">
+  <div class="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-[1fr_280px]">
 
     <!-- Main column -->
-    <div class="overflow-y-auto p-5 space-y-5 border-r border-base-300">
+    <div class="overflow-y-auto p-4 sm:p-5 space-y-5 lg:border-r border-base-300 order-2 lg:order-1">
 
+      <div class="{{if or (index $af "title") (index $af "description")}}agent-outline rounded-md{{end}}">
       {{template "ticket-body" (dict "Ticket" $t "Board" nil "Team" nil)}}
+      </div>
 
+      <div class="{{if index $af "acceptance_criteria"}}agent-outline rounded-md{{end}}">
       {{template "ticket-ac-section" $t}}
+      </div>
 
       <!-- Linked work -->
+      <div class="{{if or (index $af "link_added") (index $af "link_removed")}}agent-outline rounded-md{{end}}">
       {{template "ticket-links" (dict "TicketID" $t.ID "Links" .Links "Closed" $closed)}}
+      </div>
 
       <!-- Activity -->
       <section class="space-y-3">
@@ -114,10 +121,10 @@
     </div>
 
     <!-- Sidebar -->
-    <aside class="overflow-y-auto p-4 space-y-4 bg-base-200/40">
+    <aside class="overflow-y-auto p-4 space-y-4 bg-base-200/40 border-b lg:border-b-0 border-base-300 order-1 lg:order-2 max-h-[40vh] lg:max-h-none">
 
       <!-- Status / Column -->
-      <div>
+      <div class="{{if index $af "column"}}agent-outline rounded-md p-1 -m-1{{end}}">
         <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Status</div>
         {{if not $closed}}
         {{$sw := "#484f58"}}
@@ -146,15 +153,19 @@
       </div>
 
       <!-- Assignees -->
+      <div class="{{if index $af "assignee"}}agent-outline rounded-md p-1 -m-1{{end}}">
       {{template "ticket-assignees" (dict "Ticket" $t "Assignees" .Assignees "CurrentUser" .CurrentUser)}}
+      </div>
 
       <!-- Priority + Points side by side -->
       <div class="grid grid-cols-2 gap-3">
         <!-- Priority -->
+        <div class="{{if index $af "priority"}}agent-outline rounded-md p-1 -m-1{{end}}">
         {{template "ticket-priority-select" $t}}
+        </div>
 
         <!-- Points -->
-        <div>
+        <div class="{{if or (index $af "story_points") (index $af "story_points_override")}}agent-outline rounded-md p-1 -m-1{{end}}">
           <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Points</div>
           {{if and (not $closed) (not $sprintActive)}}
           <div class="selwrap">

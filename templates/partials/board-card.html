@@ -1,7 +1,7 @@
 {{define "board-card"}}
 {{$t     := .Ticket}}
 {{$isDone := .IsDone}}
-<div class="{{if $isDone}}bg-base-250/60{{else}}bg-base-250{{end}} border {{if $isDone}}border-base-300 hover:border-base-400{{else}}{{template "blocker-border" $t}}{{end}} rounded p-2.5 cursor-pointer"
+<div class="{{if $isDone}}bg-base-250/60{{else}}bg-base-250{{end}} border {{if $isDone}}border-base-300 hover:border-base-400{{else}}{{template "blocker-border" $t}}{{end}}{{if or $t.CreatedByIsAgent $t.LastActorIsAgent}} agent-border{{end}} rounded p-2.5 cursor-pointer"
      data-ticket-id="{{$t.ID}}"
      data-position="{{$t.Position}}"
      data-ticket-column-id="{{$t.ColumnID}}"

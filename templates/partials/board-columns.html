@@ -10,7 +10,7 @@
 
   {{/* Active sprint: inline header plus the columns grid. */}}
   {{if $sprint}}
-  <div class="px-6 py-5 flex flex-col min-h-full">
+  <div class="px-3 sm:px-6 py-5 flex flex-col min-h-full min-w-0">
 
     {{/* Sprint header — inline with page content (no bg strip) */}}
     <div class="flex items-start justify-between mb-4 shrink-0">
@@ -129,8 +129,8 @@
       </div>
     </div>
 
-    {{/* Columns grid */}}
-    <div class="grid gap-3 flex-1 items-stretch"
+    {{/* Columns: equal fractions on wide screens; fixed-width horizontal scroll on narrow. */}}
+    <div class="flex lg:grid gap-3 flex-1 items-stretch overflow-x-auto min-h-0 pb-1 -mx-1 px-1 lg:mx-0 lg:px-0 lg:overflow-visible"
          style="grid-template-columns: repeat({{len .Columns}}, minmax(0, 1fr))">
       {{range .Columns}}
       {{$col := .Column}}
@@ -143,12 +143,12 @@
   {{end}}
 
 {{else}}
-{{/* Kanban and blank boards: flex columns across the full width. */}}
-<div class="flex gap-3 px-6 py-5 min-h-full">
+{{/* Kanban and blank boards: flex columns across the full width; scroll sideways on narrow viewports. */}}
+<div class="flex gap-3 px-3 sm:px-6 py-5 min-h-full overflow-x-auto min-w-0">
   {{range .Columns}}
   {{$col := .Column}}
   {{$isDone := .IsDone}}
-  <div class="flex flex-col bg-base-200 border border-base-300 rounded flex-1 min-w-[200px]">
+  <div class="flex flex-col bg-base-200 border border-base-300 rounded flex-1 min-w-[240px] lg:min-w-[200px]">
     <div class="group/hdr px-3 py-2 flex items-center border-b border-base-300 shrink-0 min-h-[40px]"
          x-data="{editing:false}" @keydown.escape="editing=false">
       <div x-show="!editing" class="flex items-center justify-between w-full">
@@ -218,7 +218,7 @@
 {{$isFirst := eq $col.ID .FirstColumnID}}
 {{$isPlanningNonFirst := and (eq $mode "planning") (not $isFirst)}}
 
-<div class="{{if and (eq $mode "planning") $isFirst}}bg-base-200 border border-primary-500/50 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]{{else if $isPlanningNonFirst}}bg-base-200/60 border border-base-300{{else}}bg-base-200 border border-base-300{{end}} rounded flex-1 flex flex-col min-w-0">
+<div class="{{if and (eq $mode "planning") $isFirst}}bg-base-200 border border-primary-500/50 shadow-[0_0_0_1px_rgba(16,185,129,0.12)]{{else if $isPlanningNonFirst}}bg-base-200/60 border border-base-300{{else}}bg-base-200 border border-base-300{{end}} rounded flex-1 flex flex-col min-w-[240px] lg:min-w-0">
 
   <!-- Header -->
   <div class="group/hdr px-3 py-2 flex items-center border-b border-base-300 shrink-0 min-h-[40px]"
@@ -305,7 +305,7 @@
 
 {{/* backlog-planning-card is a draggable backlog ticket on the planning view. */}}
 {{define "backlog-planning-card"}}
-<div class="group bg-base-250 border {{template "blocker-border" .}} rounded p-2.5 cursor-grab active:cursor-grabbing"
+<div class="group bg-base-250 border {{template "blocker-border" .}}{{if or .CreatedByIsAgent .LastActorIsAgent}} agent-border{{end}} rounded p-2.5 cursor-grab active:cursor-grabbing"
      data-ticket-id="{{.ID}}"
      data-position="{{.Position}}"
      data-ticket-column-id="{{.ColumnID}}"

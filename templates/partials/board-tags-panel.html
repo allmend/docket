@@ -8,7 +8,7 @@
     <div class="flex items-center gap-2 group">
       <span class="w-3 h-3 rounded-sm shrink-0" style="background-color:{{.Color}}"></span>
       <span class="text-[14px] text-base-900 flex-1">{{.Name}}</span>
-      <button hx-delete="/boards/{{$.BoardID}}/tags/{{.ID}}"
+      <button hx-delete="/boards/{{$.BoardID}}/tracks/{{.ID}}"
               hx-target="#board-tags-panel" hx-swap="outerHTML"
               hx-confirm="Delete track {{.Name}}?"
               class="opacity-0 group-hover:opacity-100 w-5 h-5 inline-flex items-center justify-center rounded text-base-600 hover:text-danger">
@@ -20,7 +20,7 @@
   {{end}}
 
   <!-- Create form -->
-  <form hx-post="/boards/{{.BoardID}}/tags"
+  <form hx-post="/boards/{{.BoardID}}/tracks"
         hx-target="#board-tags-panel" hx-swap="outerHTML"
         class="flex items-center gap-2 pt-2 border-t border-base-300">
     <input type="color" name="color" value="#8957e5"

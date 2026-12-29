@@ -1,0 +1,14 @@
+{{/* Compact one-line agent run telemetry: model · tokens · wall · +N −M */}}
+{{define "agent-run-meta"}}
+{{if .}}
+<div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 mono text-[12px] text-base-600">
+  {{if .IsCodeRelated}}<span class="inline-flex items-center px-1 h-4 rounded-sm border border-agent/40 bg-agent/10 text-agent uppercase tracking-wider text-[10px]">code</span>{{end}}
+  {{if .Model}}<span>{{.Model}}</span>{{end}}
+  {{if .TokensLine}}<span>{{.TokensLine}}</span>{{end}}
+  {{if .WallLine}}<span>{{.WallLine}}</span>{{end}}
+  {{if .HasDiff}}<span><span class="text-success">+{{.AddedOrZero}}</span> <span class="text-danger">−{{.RemovedOrZero}}</span>{{if .FilesChanged}} · {{.FilesOrZero}} files{{end}}</span>{{end}}
+  {{if and .TaskKind (not .IsCodeRelated)}}<span>{{.TaskKind}}</span>{{end}}
+  {{if .Summary}}<span class="text-base-500 truncate max-w-[36ch]" title="{{.Summary}}">{{.Summary}}</span>{{end}}
+</div>
+{{end}}
+{{end}}

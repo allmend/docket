@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"github.com/allmend/docket/internal/model"
+	"github.com/jackc/pgx/v5"
 )
 
 // TestTrackStats_OrgIsolationAndCounters covers the settings Tracks panel
@@ -70,5 +74,50 @@ func TestTrackStats_OrgIsolationAndCounters(t *testing.T) {
 	}
 	if upd.Name != "identity" || upd.Color != "#39c5cf" || upd.Description != "Auth & identity" || upd.LeadUserID != nil {
 		t.Fatalf("update lost fields: %+v", upd)
+	}
+}
+
+// TestAddTagToTicketRejectsOtherBoard: a track from another workspace in the
+// same org must not attach. The same-board link still does.
+func TestAddTagToTicketRejectsOtherBoard(t *testing.T) {
+	s := requireStore(t)
+	resetDB(t)
+	ctx := context.Background()
+
+	org := seedOrg(t, "org-a")
+	user := seedUser(t, org.ID, "alice")
+	ticket := seedTicket(t, org.ID, user.ID, "work")
+	other, err := s.CreateBoard(ctx, org.ID, user.ID, nil, "Other", "", model.BoardModeKanban)
+	if err != nil {
+		t.Fatalf("other board: %v", err)
+	}
+	foreign, err := s.CreateTag(ctx, org.ID, other.ID, "foreign", "#112233", "", nil)
+	if err != nil {
+		t.Fatalf("foreign track: %v", err)
+	}
+	if err := s.AddTagToTicket(ctx, org.ID, ticket.ID, foreign.ID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("cross-board track: %v, want no rows", err)
+	}
+	got, err := s.ListTicketTags(ctx, org.ID, ticket.ID)
+	if err != nil {
+		t.Fatalf("list tags: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("foreign track attached: %+v", got)
+	}
+
+	home, err := s.CreateTag(ctx, org.ID, ticket.BoardID, "home", "#445566", "", nil)
+	if err != nil {
+		t.Fatalf("home track: %v", err)
+	}
+	if err := s.AddTagToTicket(ctx, org.ID, ticket.ID, home.ID); err != nil {
+		t.Fatalf("same-board track: %v", err)
+	}
+	if err := s.AddTagToTicket(ctx, org.ID, ticket.ID, home.ID); err != nil {
+		t.Fatalf("adding the same track again: %v", err)
+	}
+	got, err = s.ListTicketTags(ctx, org.ID, ticket.ID)
+	if err != nil || len(got) != 1 || got[0].ID != home.ID {
+		t.Fatalf("tags after same-board add: %+v, err %v", got, err)
 	}
 }

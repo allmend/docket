@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -8,6 +9,19 @@ import (
 	"github.com/allmend/docket/internal/service"
 	"github.com/google/uuid"
 )
+
+// identityLookup is the slice of AuthService that Authenticate uses.
+// A test fake stands in for the real service.
+type identityLookup interface {
+	GetUser(ctx context.Context, orgID, userID uuid.UUID) *model.User
+	ValidateAccessToken(tokenStr string) (*model.Claims, error)
+	Refresh(ctx context.Context, rawRefreshToken string) (*model.User, *service.TokenPair, error)
+}
+
+// apiTokenLookup is the slice of TokenService that Authenticate uses.
+type apiTokenLookup interface {
+	Validate(ctx context.Context, plaintext string) (*model.APIToken, error)
+}
 
 // Authenticate validates the JWT from the Authorization header or access_token cookie,
 // or an API token (dkt_ prefix) from the Authorization: Bearer header.
@@ -17,6 +31,10 @@ import (
 // invisible until the transparent refresh below fires, at which point the
 // browser silently drops the reply's cookies and the session is gone.
 func Authenticate(authSvc *service.AuthService, tokenSvc *service.TokenService, cookieSecure bool) func(http.Handler) http.Handler {
+	return authenticate(authSvc, tokenSvc, cookieSecure)
+}
+
+func authenticate(users identityLookup, tokens apiTokenLookup, cookieSecure bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw := tokenFromRequest(r)
@@ -25,28 +43,41 @@ func Authenticate(authSvc *service.AuthService, tokenSvc *service.TokenService, 
 				return
 			}
 
-			// API token path — dkt_ prefix
+			// API token path — dkt_ prefix. The principal is the token owner
+			// (for agents: the agent user itself). The role is always member:
+			// an admin's write token must not pass TierAdmin.
 			if strings.HasPrefix(raw, "dkt_") {
-				t, err := tokenSvc.Validate(r.Context(), raw)
+				t, err := tokens.Validate(r.Context(), raw)
 				if err != nil {
 					http.Error(w, "invalid or revoked token", http.StatusUnauthorized)
 					return
 				}
+				u := users.GetUser(r.Context(), t.OrgID, t.CreatedBy)
+				if u == nil {
+					http.Error(w, "invalid or revoked token", http.StatusUnauthorized)
+					return
+				}
+				kind := u.Kind
+				if kind == "" {
+					kind = model.UserKindHuman
+				}
 				ctx := service.WithIdentity(r.Context(), t.OrgID, t.CreatedBy, "member")
+				ctx = service.WithUserKind(ctx, kind)
 				ctx = service.WithScope(ctx, t.Scope)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 
-			// JWT path
-			claims, err := authSvc.ValidateAccessToken(raw)
+			// JWT path. Agents have no password session; a token issued for one
+			// is refused here as well as at issue time.
+			claims, err := users.ValidateAccessToken(raw)
 			if err != nil {
 				// Access token invalid — attempt transparent refresh.
 				if rc, cerr := r.Cookie("refresh_token"); cerr == nil {
-					_, pair, rerr := authSvc.Refresh(r.Context(), rc.Value)
+					_, pair, rerr := users.Refresh(r.Context(), rc.Value)
 					if rerr == nil {
 						SetSessionCookies(w, pair.AccessToken, pair.RefreshToken, cookieSecure)
-						claims, err = authSvc.ValidateAccessToken(pair.AccessToken)
+						claims, err = users.ValidateAccessToken(pair.AccessToken)
 					}
 				}
 				if err != nil {
@@ -64,7 +95,18 @@ func Authenticate(authSvc *service.AuthService, tokenSvc *service.TokenService, 
 				redirectOrUnauthorized(w, r)
 				return
 			}
+			kind := model.UserKindHuman
+			if u := users.GetUser(r.Context(), orgID, userID); u != nil {
+				if u.IsAgent() {
+					redirectOrUnauthorized(w, r)
+					return
+				}
+				if u.Kind != "" {
+					kind = u.Kind
+				}
+			}
 			ctx := service.WithIdentity(r.Context(), orgID, userID, claims.Role)
+			ctx = service.WithUserKind(ctx, kind)
 			ctx = service.WithScope(ctx, model.ScopeAPIWrite) // JWT users have full access
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

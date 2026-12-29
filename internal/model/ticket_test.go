@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -23,6 +24,24 @@ func TestTicketDisplayID(t *testing.T) {
 	tk = Ticket{ID: id, TeamKey: "BE", Number: 0}
 	if got := tk.DisplayID(); got != "12345678" {
 		t.Errorf("DisplayID() with number 0 = %q, want UUID fallback", got)
+	}
+}
+
+func TestTicketJSONUsesTracks(t *testing.T) {
+	raw, err := json.Marshal(Ticket{Tags: []Tag{{Name: "platform"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	tracks, ok := doc["tracks"].([]any)
+	if !ok || len(tracks) != 1 {
+		t.Fatalf("tracks=%v", doc["tracks"])
+	}
+	if _, has := doc["tags"]; has {
+		t.Fatal("ticket JSON still uses tags")
 	}
 }
 

@@ -466,15 +466,34 @@ func (s *Store) BulkListTicketTagsByTeam(ctx context.Context, orgID, teamID uuid
 }
 
 func (s *Store) AddTagToTicket(ctx context.Context, orgID, ticketID, tagID uuid.UUID) error {
-	_, err := s.primary.Exec(ctx,
-		`INSERT INTO ticket_tags (ticket_id, tag_id)
-		 SELECT $1, $2
-		 WHERE EXISTS (SELECT 1 FROM tickets WHERE id = $1 AND org_id = $3)
-		   AND EXISTS (SELECT 1 FROM tags    WHERE id = $2 AND org_id = $3)
-		 ON CONFLICT DO NOTHING`,
+	// The track has to live on the ticket's own board. A same-org track from
+	// another workspace is refused. An existing link is success.
+	var ok bool
+	err := s.primary.QueryRow(ctx,
+		`WITH ticket AS (
+		     SELECT id, board_id FROM tickets WHERE id = $1 AND org_id = $3
+		 ),
+		 tag AS (
+		     SELECT g.id
+		     FROM tags g
+		     JOIN ticket t ON g.board_id = t.board_id AND g.org_id = $3
+		     WHERE g.id = $2
+		 ),
+		 ins AS (
+		     INSERT INTO ticket_tags (ticket_id, tag_id)
+		     SELECT t.id, tag.id FROM ticket t, tag
+		     ON CONFLICT DO NOTHING
+		 )
+		 SELECT EXISTS (SELECT 1 FROM tag)`,
 		ticketID, tagID, orgID,
-	)
-	return err
+	).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 func (s *Store) RemoveTagFromTicket(ctx context.Context, orgID, ticketID, tagID uuid.UUID) error {

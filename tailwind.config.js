@@ -42,6 +42,7 @@ module.exports = {
         p2: "#d29922",
         p3: "#58a6ff",
         p4: "#6e7681",
+        agent: "#ff8c42",
         track: {
           violet: "#8957e5",
           pink:   "#db61a2",

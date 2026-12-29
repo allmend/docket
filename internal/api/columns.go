@@ -34,6 +34,10 @@ func (h *Handler) CreateColumn(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) RenameColumn(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
+	boardID, ok := pathUUID(w, r, "boardID")
+	if !ok {
+		return
+	}
 	columnID, ok := pathUUID(w, r, "columnID")
 	if !ok {
 		return
@@ -48,7 +52,7 @@ func (h *Handler) RenameColumn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.boards.RenameColumn(r.Context(), orgID, columnID, name); err != nil {
+	if _, err := h.boards.RenameColumn(r.Context(), orgID, boardID, columnID, name); err != nil {
 		serviceError(w, err, "failed to rename column")
 		return
 	}
@@ -87,12 +91,16 @@ func (h *Handler) MoveColumn(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) DeleteColumn(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
+	boardID, ok := pathUUID(w, r, "boardID")
+	if !ok {
+		return
+	}
 	columnID, ok := pathUUID(w, r, "columnID")
 	if !ok {
 		return
 	}
 
-	if err := h.boards.DeleteColumn(r.Context(), orgID, columnID); err != nil {
+	if err := h.boards.DeleteColumn(r.Context(), orgID, boardID, columnID); err != nil {
 		serviceError(w, err, "failed to delete column")
 		return
 	}

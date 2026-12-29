@@ -28,7 +28,7 @@
           hx-target="#settings-tracks"
           hx-swap="outerHTML"
           hx-on::after-request="if(event.detail.successful) document.body.dispatchEvent(new CustomEvent('boardUpdated'))">
-      <input type="hidden" name="tag_id" :value="editId">
+      <input type="hidden" name="track_id" :value="editId">
       <input type="hidden" name="color" :value="color">
       <div class="flex items-center gap-2 mb-2.5">
         <span class="mono text-[12px] uppercase tracking-[0.16em] text-base-600 shrink-0">color</span>

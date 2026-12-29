@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,7 +68,7 @@ func (h *Handler) CreateGlobalTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = h.tickets.AddAssignee(r.Context(), orgID, ticket.ID, uid, userID)
 	}
-	for _, raw := range r.Form["tag_id"] {
+	for _, raw := range r.Form["track_id"] {
 		uid, err := uuid.Parse(raw)
 		if err != nil {
 			continue
@@ -140,6 +141,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		"SprintActive":     false,
 		"ActivityDeferred": false,
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
+		"AgentFields":      map[string]bool{},
 	})
 }
 
@@ -192,6 +194,7 @@ func (h *Handler) CreateBacklogTicket(w http.ResponseWriter, r *http.Request) {
 		"SprintActive":     false,
 		"ActivityDeferred": false,
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
+		"AgentFields":      map[string]bool{},
 	})
 }
 
@@ -207,10 +210,9 @@ func (h *Handler) TicketQuickView(w http.ResponseWriter, r *http.Request) {
 	deferActivity := r.URL.Query().Get("with") != "activity"
 	activity := []model.ActivityItem{}
 	if !deferActivity {
-		comments, _ := h.comments.ListComments(r.Context(), orgID, ticket.ID)
+		comments, history, runs := h.loadTicketThread(r.Context(), orgID, ticket.ID)
 		h.stampCommentsEditable(r, comments)
-		history, _ := h.comments.ListHistory(r.Context(), orgID, ticket.ID)
-		activity = model.MergeActivity(history, comments)
+		activity = model.MergeActivityWithRuns(history, comments, runs)
 	}
 	assignees, _ := h.tickets.ListAssignees(r.Context(), orgID, ticket.ID)
 	columns, _ := h.boards.ListColumns(r.Context(), orgID, ticket.BoardID)
@@ -226,6 +228,12 @@ func (h *Handler) TicketQuickView(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var historyForFields []model.HistoryEntry
+	if !deferActivity {
+		historyForFields, _ = h.comments.ListHistory(r.Context(), orgID, ticket.ID)
+	} else {
+		historyForFields, _ = h.comments.ListHistory(r.Context(), orgID, ticket.ID)
+	}
 	h.render(w, "ticket-detail.html", map[string]any{
 		"Ticket":           ticket,
 		"Activity":         activity,
@@ -238,7 +246,28 @@ func (h *Handler) TicketQuickView(w http.ResponseWriter, r *http.Request) {
 		"DodItems":         dodItems,
 		"SprintActive":     sprintActive,
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
+		"AgentFields":      agentFieldsFromHistory(historyForFields),
 	})
+}
+
+// loadTicketThread loads comments (with linked runs stamped), history, and all runs.
+func (h *Handler) loadTicketThread(ctx context.Context, orgID, ticketID uuid.UUID) ([]model.Comment, []model.HistoryEntry, []model.AgentRun) {
+	comments, _ := h.comments.ListComments(ctx, orgID, ticketID)
+	history, _ := h.comments.ListHistory(ctx, orgID, ticketID)
+	runs, _ := h.comments.ListAgentRuns(ctx, orgID, ticketID)
+	service.AttachRunsToComments(comments, runs)
+	return comments, history, runs
+}
+
+// agentFieldsFromHistory returns a map of field → true when the latest change
+// on that field was made by an agent (for orange outlines on ticket detail).
+func agentFieldsFromHistory(history []model.HistoryEntry) map[string]bool {
+	out := map[string]bool{}
+	for _, h := range history {
+		// Walk oldest→newest so the last write wins.
+		out[h.Field] = h.ActorIsAgent
+	}
+	return out
 }
 
 // TicketPage renders the full permalink page for a ticket, resolved by KEY-N ref.
@@ -269,9 +298,8 @@ func (h *Handler) TicketPage(w http.ResponseWriter, r *http.Request) {
 		team, _ = h.teams.GetTeam(r.Context(), orgID, *board.TeamID)
 	}
 
-	comments, _ := h.comments.ListComments(r.Context(), orgID, ticket.ID)
+	comments, history, runs := h.loadTicketThread(r.Context(), orgID, ticket.ID)
 	h.stampCommentsEditable(r, comments)
-	history, _ := h.comments.ListHistory(r.Context(), orgID, ticket.ID)
 	assignees, _ := h.tickets.ListAssignees(r.Context(), orgID, ticket.ID)
 	columns, _ := h.boards.ListColumns(r.Context(), orgID, ticket.BoardID)
 	links, _ := h.links.ListLinks(r.Context(), orgID, ticket.ID)
@@ -290,7 +318,7 @@ func (h *Handler) TicketPage(w http.ResponseWriter, r *http.Request) {
 		"Ticket":       ticket,
 		"Board":        board,
 		"Team":         team,
-		"Activity":     model.MergeActivity(history, comments),
+		"Activity":     model.MergeActivityWithRuns(history, comments, runs),
 		"Assignees":    assignees,
 		"Columns":      columns,
 		"Links":        links,
@@ -298,6 +326,7 @@ func (h *Handler) TicketPage(w http.ResponseWriter, r *http.Request) {
 		"BoardTags":    boardTags,
 		"DodItems":     dodItems,
 		"SprintActive": sprintActive,
+		"AgentFields":  agentFieldsFromHistory(history),
 	}))
 }
 

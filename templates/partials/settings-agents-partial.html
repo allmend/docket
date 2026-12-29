@@ -1,0 +1,86 @@
+{{define "settings-agents-partial"}}
+<div id="settings-agents">
+  {{if .Plaintext}}
+  <div class="bg-success/10 border border-success/30 rounded-md p-4 mb-4">
+    <div class="mono text-[13px] text-success mb-1.5">Agent token created — copy it now, it won't be shown again</div>
+    <div class="flex items-center gap-2 bg-base-150 border border-base-300 rounded px-3 py-2 shadow-sunk">
+      <code class="mono text-[13px] text-base-900 flex-1 break-all select-all">{{.Plaintext}}</code>
+    </div>
+    <p class="text-[13px] text-base-700 mt-2">Use <span class="mono">Authorization: Bearer</span> with this token. Actions run as this agent, not as your human account.</p>
+  </div>
+  {{end}}
+
+  {{if .Error}}
+  <div class="bg-danger/10 border border-danger/30 rounded-md px-3 py-2 mb-4 text-[14px] text-danger">{{.Error}}</div>
+  {{end}}
+  {{if .Notice}}
+  <div class="bg-base-250 border border-base-350 rounded-md px-3 py-2 mb-4 text-[14px] text-base-800">{{.Notice}}</div>
+  {{end}}
+
+  <form hx-post="/settings/agents" hx-target="#settings-agents" hx-swap="outerHTML"
+        class="bg-base-200 border border-base-300 rounded-md p-3 flex flex-col sm:flex-row sm:items-end gap-2 mb-4">
+    <div class="flex-1 min-w-0">
+      <label class="block mono text-[12px] uppercase tracking-[0.16em] text-base-600 mb-1">Display name</label>
+      <input type="text" name="name" placeholder="Sprint Bot" required
+             class="w-full bg-base-150 border border-base-300 rounded px-2.5 h-8 text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
+    </div>
+    <div class="sm:w-40">
+      <label class="block mono text-[12px] uppercase tracking-[0.16em] text-base-600 mb-1">Username</label>
+      <input type="text" name="username" placeholder="sprintbot" required pattern="[a-z0-9_-]+"
+             class="w-full bg-base-150 border border-base-300 rounded px-2.5 h-8 mono text-[14px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 shadow-sunk"/>
+    </div>
+    <button type="submit"
+            class="h-8 px-3 inline-flex items-center bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift shrink-0">Create agent</button>
+  </form>
+
+  {{if .Agents}}
+  <div class="bg-base-200 border border-base-300 rounded-md overflow-hidden">
+    <div class="grid grid-cols-[1fr_100px_100px_auto] gap-3 px-4 h-9 items-center bg-base-250/40 border-b border-base-300">
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">agent</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">status</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">last used</span>
+      <span></span>
+    </div>
+    {{range .Agents}}
+    {{$u := .User}}
+    {{$t := .Token}}
+    <div class="grid grid-cols-[1fr_100px_100px_auto] items-center gap-3 px-4 py-3 border-b border-base-300 hover:bg-base-250/30 {{if not $u.IsActive}}opacity-50{{end}}">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="inline-flex items-center px-1.5 h-5 rounded-sm border border-agent/40 bg-agent/10 mono text-[11px] uppercase tracking-wider text-agent shrink-0">Agent</span>
+          <span class="text-[14px] text-base-900 font-medium truncate">{{$u.Name}}</span>
+        </div>
+        <div class="mono text-[12px] text-base-600 mt-0.5">@{{$u.Username}}</div>
+      </div>
+      <span class="mono text-[13px] {{if $u.IsActive}}text-success{{else}}text-base-600{{end}}">{{if $u.IsActive}}active{{else}}off{{end}}</span>
+      <span class="mono text-[13px] text-base-600">
+        {{if and $t $t.LastUsedAt}}{{timeAgo $t.LastUsedAt}}{{else}}never{{end}}
+      </span>
+      <div class="flex items-center gap-1 justify-end">
+        {{if $u.IsActive}}
+        <button hx-post="/settings/agents/{{$u.ID}}/token"
+                hx-target="#settings-agents" hx-swap="outerHTML"
+                hx-confirm="Revoke existing tokens and mint a new one for {{$u.Name}}?"
+                class="h-7 px-2 rounded text-[12px] text-base-700 hover:text-base-950 hover:bg-base-300 border border-base-350">New token</button>
+        <form hx-put="/settings/agents/{{$u.ID}}/active" hx-target="#settings-agents" hx-swap="outerHTML" class="inline">
+          <input type="hidden" name="active" value="false"/>
+          <button type="submit" class="h-7 px-2 rounded text-[12px] text-base-700 hover:text-danger hover:bg-danger/10 border border-base-350">Deactivate</button>
+        </form>
+        {{else}}
+        <form hx-put="/settings/agents/{{$u.ID}}/active" hx-target="#settings-agents" hx-swap="outerHTML" class="inline">
+          <input type="hidden" name="active" value="true"/>
+          <button type="submit" class="h-7 px-2 rounded text-[12px] text-base-700 hover:text-base-950 hover:bg-base-300 border border-base-350">Reactivate</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="bg-base-200 border border-base-300 rounded-md py-8 text-center">
+    <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1">No agents yet</div>
+    <p class="text-[14px] text-base-700 max-w-[36ch] mx-auto">Create an agent identity so automations act as themselves — not as a human member.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

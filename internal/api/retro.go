@@ -41,7 +41,7 @@ func (h *Handler) CloseSprintAndStartRetro(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if _, err := h.boards.CloseSprint(r.Context(), orgID, sprintID, userID); err != nil {
+	if _, err := h.boards.CloseSprint(r.Context(), orgID, boardID, sprintID, userID); err != nil {
 		serviceError(w, err, "failed to close sprint")
 		return
 	}

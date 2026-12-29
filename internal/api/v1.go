@@ -44,6 +44,8 @@ func (h *Handler) V1Routes(r chi.Router) {
 	// Business metrics — Prometheus text format, scoped to the caller's org.
 	// The lowest scope (metrics:read) suffices.
 	a.get(model.TierMetrics, "/metrics", h.v1Metrics)
+
+	h.registerV1Extra(a)
 }
 
 // v1Metrics returns business metrics in Prometheus text format scoped to the
@@ -256,7 +258,24 @@ func (h *Handler) v1GetTeam(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to get team")
 		return
 	}
-	writeJSON(w, http.StatusOK, team)
+	board, err := h.teams.GetBoardForTeam(r.Context(), orgID, team.ID)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to get board")
+		return
+	}
+	cols, err := h.boards.ListColumns(r.Context(), orgID, board.ID)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to list columns")
+		return
+	}
+	if cols == nil {
+		cols = []model.Column{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"team":    team,
+		"board":   board,
+		"columns": cols,
+	})
 }
 
 func (h *Handler) v1UpdateTeam(w http.ResponseWriter, r *http.Request) {
@@ -362,30 +381,56 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		BoardID  string  `json:"board_id"`
-		ColumnID string  `json:"column_id"`
-		Title    string  `json:"title"`
-		Body     string  `json:"body"`
-		Priority *string `json:"priority"`
+		BoardID  string                 `json:"board_id"`
+		ColumnID string                 `json:"column_id"`
+		Title    string                 `json:"title"`
+		Body     string                 `json:"body"`
+		Priority *string                `json:"priority"`
+		Run      *service.AgentRunInput `json:"run"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	if body.Title == "" || body.BoardID == "" || body.ColumnID == "" {
-		apiError(w, http.StatusBadRequest, "title, board_id, and column_id are required")
+	if body.Title == "" {
+		apiError(w, http.StatusBadRequest, "title is required")
 		return
 	}
 
-	boardID, err := uuid.Parse(body.BoardID)
+	// Default to the team's board and first column when omitted (agent-friendly).
+	board, err := h.teams.GetBoardForTeam(r.Context(), orgID, team.ID)
 	if err != nil {
-		apiError(w, http.StatusBadRequest, "invalid board_id")
+		apiError(w, http.StatusInternalServerError, "failed to get board")
 		return
 	}
-	columnID, err := uuid.Parse(body.ColumnID)
-	if err != nil {
-		apiError(w, http.StatusBadRequest, "invalid column_id")
-		return
+	boardID := board.ID
+	if body.BoardID != "" {
+		boardID, err = uuid.Parse(body.BoardID)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, "invalid board_id")
+			return
+		}
+		b, berr := h.boards.GetBoard(r.Context(), orgID, boardID)
+		if berr != nil || b.TeamID == nil || *b.TeamID != team.ID {
+			apiError(w, http.StatusBadRequest, "board_id does not belong to this team")
+			return
+		}
+	}
+
+	var columnID uuid.UUID
+	if body.ColumnID != "" {
+		columnID, err = uuid.Parse(body.ColumnID)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, "invalid column_id")
+			return
+		}
+	} else {
+		cols, cerr := h.boards.ListColumns(r.Context(), orgID, boardID)
+		if cerr != nil || len(cols) == 0 {
+			apiError(w, http.StatusBadRequest, "board has no columns")
+			return
+		}
+		columnID = cols[0].ID
 	}
 
 	// An omitted priority defaults to medium; an explicit "" means none.
@@ -398,11 +443,8 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// board_id must be the team's own board, otherwise the ticket would be
-	// numbered under one team and displayed on another's board.
-	board, err := h.boards.GetBoard(r.Context(), orgID, boardID)
-	if err != nil || board.TeamID == nil || *board.TeamID != team.ID {
-		apiError(w, http.StatusBadRequest, "board_id does not belong to this team")
+	parsed, ok := h.v1ParseRun(w, r, uuid.Nil, body.Run)
+	if !ok {
 		return
 	}
 
@@ -415,6 +457,10 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "failed to create ticket")
 		return
+	}
+	if parsed != nil {
+		parsed.TicketID = ticket.ID
+		h.v1SaveRun(r.Context(), parsed)
 	}
 	writeJSON(w, http.StatusCreated, ticket)
 }
@@ -436,7 +482,25 @@ func (h *Handler) v1GetTicket(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to get ticket")
 		return
 	}
-	writeJSON(w, http.StatusOK, ticket)
+	comments, _ := h.comments.ListComments(r.Context(), orgID, ticket.ID)
+	history, _ := h.comments.ListHistory(r.Context(), orgID, ticket.ID)
+	runs, _ := h.comments.ListAgentRuns(r.Context(), orgID, ticket.ID)
+	if comments == nil {
+		comments = []model.Comment{}
+	}
+	if history == nil {
+		history = []model.HistoryEntry{}
+	}
+	if runs == nil {
+		runs = []model.AgentRun{}
+	}
+	service.AttachRunsToComments(comments, runs)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ticket":   ticket,
+		"comments": comments,
+		"history":  history,
+		"runs":     runs,
+	})
 }
 
 func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
@@ -458,13 +522,24 @@ func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Title      string  `json:"title"`
-		Body       *string `json:"body"`
-		Priority   *string `json:"priority"`
-		AssigneeID *string `json:"assignee_id"`
+		Title              string                 `json:"title"`
+		Body               *string                `json:"body"`
+		Priority           *string                `json:"priority"`
+		AssigneeID         *string                `json:"assignee_id"`
+		AssigneeIDs        []string               `json:"assignee_ids"`
+		ColumnID           *string                `json:"column_id"`
+		StoryPoints        *float64               `json:"story_points"`
+		AcceptanceCriteria *string                `json:"acceptance_criteria"`
+		SprintID           *string                `json:"sprint_id"`
+		Run                *service.AgentRunInput `json:"run"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	parsed, ok := h.v1ParseRun(w, r, ticket.ID, body.Run)
+	if !ok {
 		return
 	}
 
@@ -487,12 +562,16 @@ func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
 
 	var assigneeID *uuid.UUID
 	if body.AssigneeID != nil {
-		id, err := uuid.Parse(*body.AssigneeID)
-		if err != nil {
-			apiError(w, http.StatusBadRequest, "invalid assignee_id")
-			return
+		if *body.AssigneeID == "" {
+			assigneeID = nil
+		} else {
+			id, err := uuid.Parse(*body.AssigneeID)
+			if err != nil {
+				apiError(w, http.StatusBadRequest, "invalid assignee_id")
+				return
+			}
+			assigneeID = &id
 		}
-		assigneeID = &id
 	}
 
 	actorID := service.UserIDFromContext(r.Context())
@@ -501,11 +580,84 @@ func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
 		apiServiceError(w, err, "failed to update ticket")
 		return
 	}
+
+	if body.ColumnID != nil && *body.ColumnID != "" {
+		colID, err := uuid.Parse(*body.ColumnID)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, "invalid column_id")
+			return
+		}
+		updated, err = h.tickets.MoveToColumn(r.Context(), orgID, ticket.ID, colID, actorID)
+		if err != nil {
+			apiServiceError(w, err, "failed to move ticket")
+			return
+		}
+	}
+	if body.StoryPoints != nil {
+		updated, err = h.tickets.UpdatePoints(r.Context(), orgID, ticket.ID, actorID, body.StoryPoints, false)
+		if err != nil {
+			apiServiceError(w, err, "failed to update points")
+			return
+		}
+	}
+	if body.AcceptanceCriteria != nil {
+		updated, err = h.tickets.UpdateTicketAC(r.Context(), orgID, ticket.ID, actorID, *body.AcceptanceCriteria)
+		if err != nil {
+			apiServiceError(w, err, "failed to update acceptance criteria")
+			return
+		}
+	}
+	if body.SprintID != nil {
+		var sprintID *uuid.UUID
+		if *body.SprintID != "" {
+			id, err := uuid.Parse(*body.SprintID)
+			if err != nil {
+				apiError(w, http.StatusBadRequest, "invalid sprint_id")
+				return
+			}
+			sprintID = &id
+		}
+		if err := h.boards.AssignTicketToSprint(r.Context(), orgID, ticket.ID, sprintID); err != nil {
+			apiServiceError(w, err, "failed to assign sprint")
+			return
+		}
+		updated, _ = h.tickets.GetTicket(r.Context(), orgID, ticket.ID)
+	}
+	if body.AssigneeIDs != nil {
+		current, _ := h.tickets.ListAssignees(r.Context(), orgID, ticket.ID)
+		want := map[uuid.UUID]bool{}
+		for _, s := range body.AssigneeIDs {
+			if s == "" {
+				continue
+			}
+			id, err := uuid.Parse(s)
+			if err != nil {
+				apiError(w, http.StatusBadRequest, "invalid assignee_ids")
+				return
+			}
+			want[id] = true
+		}
+		have := map[uuid.UUID]bool{}
+		for _, u := range current {
+			have[u.ID] = true
+			if !want[u.ID] {
+				_ = h.tickets.RemoveAssignee(r.Context(), orgID, ticket.ID, u.ID, actorID)
+			}
+		}
+		for id := range want {
+			if !have[id] {
+				_ = h.tickets.AddAssignee(r.Context(), orgID, ticket.ID, id, actorID)
+			}
+		}
+		updated, _ = h.tickets.GetTicket(r.Context(), orgID, ticket.ID)
+	}
+
 	// Match the GET shape; tracks must not vanish just because this was a PUT.
 	if err := h.tickets.LoadTags(r.Context(), orgID, updated); err != nil {
-		apiError(w, http.StatusInternalServerError, "failed to load ticket tags")
+		apiError(w, http.StatusInternalServerError, "failed to load ticket tracks")
 		return
 	}
+	h.v1SaveRun(r.Context(), parsed)
 	writeJSON(w, http.StatusOK, updated)
 }
 
