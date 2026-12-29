@@ -1,0 +1,93 @@
+{{define "filter-chevron"}}<svg class="shrink-0 text-base-600" width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>{{end}}
+
+{{define "board-filters"}}
+{{/* The filter bar above the board. The state and the matching are in board()
+     in board.js: any of the values selected in one filter, and all of the
+     filters together. */}}
+<div class="flex flex-wrap items-center gap-2 mb-4 shrink-0" role="group" aria-label="Filter the board"
+     @close-popups.window="openFilter = ''">
+  <div class="relative" @click.outside="if (openFilter === 'assignees') openFilter = ''">
+    <button type="button" @click="openFilter = openFilter === 'assignees' ? '' : 'assignees'" :aria-expanded="openFilter === 'assignees'"
+            :class="filters.assignees.length ? 'border-primary-500/60 text-primary-400' : 'border-base-350 text-base-900'"
+            class="h-8 px-2.5 max-w-[320px] bg-base-250 hover:bg-base-300 border rounded text-[14px] flex items-center gap-1.5">
+      <span class="shrink-0">Assignee<span x-show="filters.assignees.length" x-cloak>:</span></span>
+      <span class="truncate text-base-950" x-show="filters.assignees.length" x-cloak x-text="filterSummary('assignees')"></span>
+      {{template "filter-chevron"}}
+    </button>
+    <div x-show="openFilter === 'assignees'" x-cloak data-popup
+         class="absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-base-250 border border-base-350 rounded-md shadow-pop p-1 z-20">
+      <template x-for="name in boardAssignees()" :key="name">
+        <label class="flex items-center gap-2 px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300 cursor-pointer">
+          <input type="checkbox" :checked="filters.assignees.includes(name)" @change="toggleFilter('assignees', name)" class="w-3.5 h-3.5 shrink-0 rounded-sm border-base-500 bg-base-150 text-primary-500 focus:ring-primary-500/40 focus:ring-offset-0">
+          <span class="w-2 h-2 rounded-sm shrink-0" :style="{ backgroundColor: window.avatarColor(name) }"></span>
+          <span class="truncate" x-text="name"></span>
+        </label>
+      </template>
+      <div x-show="!boardAssignees().length" class="px-2 py-1.5 text-[14px] text-base-600">Nobody is assigned yet</div>
+    </div>
+  </div>
+  <div class="relative" @click.outside="if (openFilter === 'priority') openFilter = ''">
+    <button type="button" @click="openFilter = openFilter === 'priority' ? '' : 'priority'" :aria-expanded="openFilter === 'priority'"
+            :class="filters.priority.length ? 'border-primary-500/60 text-primary-400' : 'border-base-350 text-base-900'"
+            class="h-8 px-2.5 max-w-[320px] bg-base-250 hover:bg-base-300 border rounded text-[14px] flex items-center gap-1.5">
+      <span class="shrink-0">Priority<span x-show="filters.priority.length" x-cloak>:</span></span>
+      <span class="truncate text-base-950" x-show="filters.priority.length" x-cloak x-text="filterSummary('priority')"></span>
+      {{template "filter-chevron"}}
+    </button>
+    <div x-show="openFilter === 'priority'" x-cloak data-popup
+         class="absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-base-250 border border-base-350 rounded-md shadow-pop p-1 z-20">
+      {{range (slice "critical" "high" "medium" "low")}}
+      <label class="flex items-center gap-2 px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300 cursor-pointer">
+        <input type="checkbox" value="{{.}}" :checked="filters.priority.includes($el.value)" @change="toggleFilter('priority', $el.value)" class="w-3.5 h-3.5 shrink-0 rounded-sm border-base-500 bg-base-150 text-primary-500 focus:ring-primary-500/40 focus:ring-offset-0">
+        <span class="w-1 h-3 rounded-sm shrink-0 {{priorityColor .}}"></span>
+        <span class="mono text-[13px]">{{priorityLabel .}}</span>
+      </label>
+      {{end}}
+    </div>
+  </div>
+  <div class="relative" @click.outside="if (openFilter === 'tags') openFilter = ''">
+    <button type="button" @click="openFilter = openFilter === 'tags' ? '' : 'tags'" :aria-expanded="openFilter === 'tags'"
+            :class="filters.tags.length ? 'border-primary-500/60 text-primary-400' : 'border-base-350 text-base-900'"
+            class="h-8 px-2.5 max-w-[320px] bg-base-250 hover:bg-base-300 border rounded text-[14px] flex items-center gap-1.5">
+      <span class="shrink-0">Tags<span x-show="filters.tags.length" x-cloak>:</span></span>
+      <span class="truncate text-base-950" x-show="filters.tags.length" x-cloak x-text="filterSummary('tags')"></span>
+      {{template "filter-chevron"}}
+    </button>
+    <div x-show="openFilter === 'tags'" x-cloak data-popup
+         class="absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-base-250 border border-base-350 rounded-md shadow-pop p-1 z-20">
+      {{range .BoardTags}}
+      <label class="flex items-center gap-2 px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300 cursor-pointer">
+        <input type="checkbox" value="{{.Name}}" :checked="filters.tags.includes($el.value)" @change="toggleFilter('tags', $el.value)" class="w-3.5 h-3.5 shrink-0 rounded-sm border-base-500 bg-base-150 text-primary-500 focus:ring-primary-500/40 focus:ring-offset-0">
+        <span class="w-2 h-2 rounded-sm shrink-0" style="background-color:{{.Color}}"></span>
+        <span class="truncate">{{.Name}}</span>
+      </label>
+      {{else}}
+      <div class="px-2 py-1.5 text-[14px] text-base-600">This workspace has no tags</div>
+      {{end}}
+    </div>
+  </div>
+  <div class="relative" @click.outside="if (openFilter === 'epics') openFilter = ''">
+    <button type="button" @click="openFilter = openFilter === 'epics' ? '' : 'epics'" :aria-expanded="openFilter === 'epics'"
+            :class="filters.epics.length ? 'border-primary-500/60 text-primary-400' : 'border-base-350 text-base-900'"
+            class="h-8 px-2.5 max-w-[320px] bg-base-250 hover:bg-base-300 border rounded text-[14px] flex items-center gap-1.5">
+      <span class="shrink-0">Epic<span x-show="filters.epics.length" x-cloak>:</span></span>
+      <span class="truncate text-base-950" x-show="filters.epics.length" x-cloak x-text="filterSummary('epics')"></span>
+      {{template "filter-chevron"}}
+    </button>
+    <div x-show="openFilter === 'epics'" x-cloak data-popup
+         class="absolute left-0 top-full mt-1 w-64 max-h-72 overflow-y-auto bg-base-250 border border-base-350 rounded-md shadow-pop p-1 z-20">
+      <template x-for="epic in boardEpics()" :key="epic.ref">
+        <label class="flex items-center gap-2 px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300 cursor-pointer">
+          <input type="checkbox" :checked="filters.epics.includes(epic.ref)" @change="toggleFilter('epics', epic.ref)" class="w-3.5 h-3.5 shrink-0 rounded-sm border-base-500 bg-base-150 text-primary-500 focus:ring-primary-500/40 focus:ring-offset-0">
+          <span class="mono text-[13px] text-track-teal shrink-0" x-text="epic.ref"></span>
+          <span class="truncate" x-text="epic.title"></span>
+        </label>
+      </template>
+      <div x-show="!boardEpics().length" class="px-2 py-1.5 text-[14px] text-base-600">No ticket here is part of an epic</div>
+    </div>
+  </div>
+  <button type="button" x-show="activeFilterCount() > 0" x-cloak @click="clearFilters()"
+          class="h-8 px-2 rounded text-[14px] text-base-700 hover:text-base-950 hover:bg-base-250">Clear filters</button>
+  <div class="ml-auto">{{template "add-column-card" .Team}}</div>
+</div>
+{{end}}

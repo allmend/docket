@@ -2,7 +2,7 @@
 {{$t := .Ticket}}
 {{$closed := false}}{{if $t}}{{if $t.ClosedAt}}{{$closed = true}}{{end}}{{end}}
 <div id="ticket-tags">
-  <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Tracks</div>
+  <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Tags</div>
   <div class="flex flex-wrap items-center gap-1.5">
     {{range .Tags}}
     <span class="inline-flex items-center gap-1.5 h-5 px-1.5 rounded-sm bg-base-250 border border-base-350 text-[13px] text-base-800 group">

@@ -48,7 +48,7 @@
 <body data-nav-slug="{{$navSlug}}" class="bg-base-100 text-base-900 font-sans antialiased selection:bg-primary-500/30 selection:text-base-950 h-screen flex flex-col overflow-hidden"
       x-data="{ ticketModal: false, newTicketModal: false,
         escKey() {
-          // An open popover (assignee/tracks add, [data-popup]) closes first,
+          // An open popover (assignee/tags add, [data-popup]) closes first,
           // regardless of where focus is — getClientRects because offsetParent
           // is null for position:fixed elements even when visible.
           var pops = document.querySelectorAll('[data-popup]');
@@ -160,18 +160,18 @@
     <aside class="bg-base-100 border-r border-base-300 overflow-y-auto flex flex-col">
       <nav class="flex-1 p-3">
 
-        <!-- Global: My Issues + Inbox -->
-        <a href="/my-issues"
+        <!-- Global: My tickets + Inbox -->
+        <a href="/my-tickets"
            class="flex items-center gap-2 px-2 py-1.5 rounded text-[15px]
-           {{if eq .CurrentPath "/my-issues"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-800 hover:bg-base-200{{end}}">
+           {{if eq .CurrentPath "/my-tickets"}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-800 hover:bg-base-200{{end}}">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
-               class="w-3.5 h-3.5 shrink-0 {{if eq .CurrentPath "/my-issues"}}text-primary-400{{else}}text-base-600{{end}}">
+               class="w-3.5 h-3.5 shrink-0 {{if eq .CurrentPath "/my-tickets"}}text-primary-400{{else}}text-base-600{{end}}">
             <circle cx="8" cy="5.5" r="2.4"/>
             <path d="M3.5 13c0-2.3 2-3.6 4.5-3.6s4.5 1.3 4.5 3.6" stroke-linecap="round"/>
           </svg>
-          My issues
-          {{if .NavMyIssueCount}}
-          <span class="ml-auto mono text-[13px] text-base-600">{{.NavMyIssueCount}}</span>
+          My tickets
+          {{if .NavMyTicketCount}}
+          <span class="ml-auto mono text-[13px] text-base-600">{{.NavMyTicketCount}}</span>
           {{end}}
         </a>
 
@@ -225,6 +225,14 @@
         </a>
         {{end}}
 
+        {{$roadmapPath := printf "/workspaces/%s/roadmap" $slug}}
+        <a href="{{$roadmapPath}}"
+           class="flex items-center gap-2 px-2 py-1.5 rounded text-[15px]
+           {{if eq .CurrentPath $roadmapPath}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-800 hover:bg-base-200{{end}}">
+          <span class="w-3 h-3 rounded-sm shrink-0 {{if eq .CurrentPath $roadmapPath}}bg-primary-500{{else}}border border-base-500{{end}}"></span>
+          Roadmap
+        </a>
+
         {{if $b.Mode.IsScrum}}
         {{/* TODO: re-enable Sprint review + Retros nav once those features are in use.
 
@@ -248,31 +256,31 @@
         */}}
         {{end}}{{/* end IsScrum workspace items */}}
 
-        <!-- Tracks -->
-        {{if .NavTags}}
-        <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 px-2 mb-1.5 mt-6">tracks</div>
-        {{range .NavTags}}
-        <a href="/workspaces/{{$.NavTeam.Slug}}/tracks/{{.ID}}"
-           class="flex items-center justify-between px-2 py-1 rounded text-[15px]
-             {{if eq $.CurrentPath (printf "/workspaces/%s/tracks/%s" $.NavTeam.Slug (.ID.String))}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-800 hover:bg-base-200{{end}}">
-          <span class="flex items-center gap-2 min-w-0">
-            <span class="w-2 h-2 rounded-sm shrink-0" style="background-color: {{.Color}}"></span>
-            <span class="truncate">{{.Name}}</span>
+        <!-- Open epics and sprint stats. Refreshed on any board mutation
+             (Pattern A: re-fetch the current page, keep only this widget), so
+             progress follows tickets into and out of Done. -->
+        <div id="nav-progress"
+             hx-get="{{.CurrentPath}}"
+             hx-select="#nav-progress"
+             hx-trigger="boardUpdated from:body"
+             hx-swap="outerHTML">
+        {{if .NavBoardEpics}}
+        <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 px-2 mb-1.5 mt-6">epics</div>
+        {{range .NavBoardEpics}}
+        <a href="/tickets/{{.DisplayID}}" title="{{.DisplayID}} {{.Title}}"
+           class="block px-2 py-1.5 rounded
+             {{if eq $.CurrentPath (printf "/tickets/%s" .DisplayID)}}text-base-950 bg-base-200 border-l-2 border-primary-500 -ml-[1px]{{else}}text-base-800 hover:bg-base-200{{end}}">
+          <span class="block text-[15px] truncate">{{.Title}}</span>
+          <span class="flex items-center gap-2 mt-0.5">
+            <span class="flex-1 h-1 bg-base-300 rounded-sm overflow-hidden"><span class="block h-full bg-primary-500 rounded-sm" style="width:{{.Progress.Pct}}%"></span></span>
+            <span class="mono text-[12px] text-base-600 shrink-0">{{.Progress.Done}} / {{.Progress.Total}}</span>
           </span>
         </a>
         {{end}}
         {{end}}
 
-        <!-- Sprint stats — shown when an active sprint exists. Refreshes on any
-             board mutation (Pattern A: re-fetch the current page, keep only this
-             widget) so burned/remaining track drags to and from Done live. -->
         {{if .NavActiveSprint}}
         {{$sp := .NavActiveSprint}}
-        <div id="nav-sprint-stats"
-             hx-get="{{.CurrentPath}}"
-             hx-select="#nav-sprint-stats"
-             hx-trigger="boardUpdated from:body"
-             hx-swap="outerHTML">
         <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 px-2 mb-1.5 mt-6">{{$sp.Name}}</div>
         <div class="px-2 py-1 text-[14px] text-base-700 leading-relaxed">
           {{if and $sp.StartDate $sp.EndDate}}
@@ -284,8 +292,8 @@
             <div class="h-full bg-primary-500 rounded-sm" style="width:{{$sp.PointsPct}}%"></div>
           </div>
         </div>
-        </div>
         {{end}}
+        </div>
 
         {{else}}
         <!-- No workspace selected -->
@@ -345,11 +353,11 @@
            teamName:     $el.dataset.defaultTeamName || 'Select workspace',
            pickerOpen:   false,
            priority:     '',
-           trackColor:   '',
+           tagColor:   '',
            priorityColors: { critical: '#f85149', high: '#ff8c42', medium: '#d29922', low: '#58a6ff' },
            addAnother:   false
          }"
-         x-effect="if (newTicketModal) $nextTick(() => $refs.ntTitle && $refs.ntTitle.focus())">
+         x-effect="if (newTicketModal) $nextTick(() => focusShown($refs.ntTitle))">
 
       <header class="h-11 px-4 flex items-center gap-2 border-b border-base-300 shrink-0">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -371,7 +379,7 @@
             <button type="button"
                     data-team-id="{{.Team.ID}}"
                     data-team-name="{{.Team.Name}}"
-                    @click="teamID=$el.dataset.teamId; teamName=$el.dataset.teamName; pickerOpen=false; trackColor=''; $root.querySelectorAll('select[name=tag_id]').forEach(s => s.value = '')"
+                    @click="teamID=$el.dataset.teamId; teamName=$el.dataset.teamName; pickerOpen=false; tagColor=''; $root.querySelectorAll('select[name=tag_id]').forEach(s => s.value = '')"
                     class="w-full flex items-center gap-2 px-3 py-1.5 text-[14px] text-base-900 hover:bg-base-300 text-left">
               <span class="mono text-[13px] text-primary-400 shrink-0 w-14 truncate">{{.Team.Key}}</span>
               <span class="truncate flex-1">{{.Team.Name}}</span>
@@ -393,7 +401,7 @@
            navigates away, so a closed dialog would otherwise reopen pre-filled.
            elt === $el ignores htmx requests from inside the form (the editor). */}}
       <form hx-post="/tickets/new"
-            x-on:htmx:after-request="if ($event.detail.elt === $el && $event.detail.successful) { $el.reset(); $refs.ntSimilar.innerHTML = ''; priority = ''; trackColor = ''; if (addAnother) { $refs.ntTitle.focus() } else { newTicketModal = false } document.body.dispatchEvent(new CustomEvent('boardUpdated')) }"
+            x-on:htmx:after-request="if ($event.detail.elt === $el && $event.detail.successful) { $el.reset(); $refs.ntSimilar.innerHTML = ''; priority = ''; tagColor = ''; if (addAnother) { $refs.ntTitle.focus() } else { newTicketModal = false } document.body.dispatchEvent(new CustomEvent('boardUpdated')) }"
             @keydown.meta.enter.prevent="$el.requestSubmit()"
             @keydown.ctrl.enter.prevent="$el.requestSubmit()">
         <input type="hidden" name="team_id" :value="teamID" />
@@ -407,21 +415,21 @@
           {{/* Native selects styled like the ticket drawer's, as in the New Ticket
                design: browser menu, arrow keys and type-ahead for free, and nothing
                to clip inside the overflow-hidden card. */}}
-          <div class="grid grid-cols-3 gap-2 pt-1">
-            {{/* One track select per workspace; only the selected workspace's is
-                 shown and enabled, so a track from another workspace is never
+          <div class="grid grid-cols-4 gap-2 pt-1">
+            {{/* One tag select per workspace; only the selected workspace's is
+                 shown and enabled, so a tag from another workspace is never
                  submitted. The swatch colour comes from the option's data-color,
                  never inlined into the expression. */}}
             <div class="selwrap">
-              <span class="swatch" :style="{ backgroundColor: trackColor || '#484f58' }"></span>
-              <select class="metasel has-swatch" aria-label="Track" disabled x-show="!teamID"><option>Track</option></select>
+              <span class="swatch" :style="{ backgroundColor: tagColor || '#484f58' }"></span>
+              <select class="metasel has-swatch" aria-label="Tag" disabled x-show="!teamID"><option>Tag</option></select>
               {{range .NavTeams}}{{if .Board}}{{$bid := .Board.ID}}
-              <select name="tag_id" class="metasel has-swatch" aria-label="Track"
+              <select name="tag_id" class="metasel has-swatch" aria-label="Tag"
                       data-team-id="{{.Team.ID}}"
                       x-show="teamID === $el.dataset.teamId"
                       :disabled="teamID !== $el.dataset.teamId"
-                      @change="trackColor = $event.target.selectedOptions[0].dataset.color || ''">
-                <option value="">Track</option>
+                      @change="tagColor = $event.target.selectedOptions[0].dataset.color || ''">
+                <option value="">Tag</option>
                 {{range $.NavAllTags}}{{if eq .BoardID $bid}}
                 <option value="{{.ID}}" data-color="{{.Color}}">{{.Name}}</option>
                 {{end}}{{end}}
@@ -449,6 +457,18 @@
                 <option value="5">5</option>
                 <option value="8">8</option>
                 <option value="13">13</option>
+              </select>
+              <svg class="chev text-base-600" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            {{/* Any workspace's epic is allowed, so there is one list. An epic's
+                 own page opens the dialog with that epic chosen. */}}
+            <div class="selwrap">
+              <select name="epic_id" class="metasel" aria-label="Epic"
+                      @new-ticket-in-epic.window="$el.value = $event.detail.id">
+                <option value="">Epic</option>
+                {{range .NavEpics}}
+                <option value="{{.ID}}">{{.DisplayID}} · {{.Title}}</option>
+                {{end}}
               </select>
               <svg class="chev text-base-600" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </div>
@@ -534,6 +554,19 @@
 
   <script src="{{asset "board.js"}}"></script>
   <script>
+    // Focus a field that an x-show is about to reveal. Alpine un-hides on the
+    // next animation frame, after $nextTick, and focusing a hidden field does
+    // nothing: what is typed then goes to the page, where "n" opens New Ticket.
+    // So wait for the field to be visible, for at most a few frames.
+    function focusShown(el, select, tries) {
+      if (!el) return;
+      if (!el.getClientRects().length && (tries || 0) < 10) {
+        requestAnimationFrame(function() { focusShown(el, select, (tries || 0) + 1); });
+        return;
+      }
+      el.focus();
+      if (select) el.select();
+    }
     // @username / #TICKET-ID autocomplete shared by every rich-editor instance.
     function mentionInput() {
       return {
@@ -761,13 +794,19 @@
       <div class="flex justify-between"><span>Dashboard</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">d</kbd></span></div>
       <div class="flex justify-between"><span>Roadmap</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">r</kbd></span></div>
       <div class="flex justify-between"><span>Inbox</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">i</kbd></span></div>
-      <div class="flex justify-between"><span>My issues</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">m</kbd></span></div>
+      <div class="flex justify-between"><span>My tickets</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">m</kbd></span></div>
       <div class="flex justify-between"><span>Settings</span><span><kbd class="kbd">g</kbd> <kbd class="kbd">s</kbd></span></div>
       <div class="col-span-2 mono text-[12px] uppercase tracking-[0.18em] text-base-600 mt-3">In lists and forms</div>
       <div class="flex justify-between"><span>Next / previous</span><span><kbd class="kbd">j</kbd> <kbd class="kbd">k</kbd></span></div>
       <div class="flex justify-between"><span>Submit</span><kbd class="kbd">⌘↵</kbd></div>
+      <div class="col-span-2 mono text-[12px] uppercase tracking-[0.18em] text-base-600 mt-3">Stand-up</div>
+      <div class="flex justify-between"><span>Next person</span><span><kbd class="kbd">j</kbd> <kbd class="kbd">↵</kbd></span></div>
+      <div class="flex justify-between"><span>Back / undo</span><kbd class="kbd">k</kbd></div>
+      <div class="flex justify-between"><span>Pass (later)</span><kbd class="kbd">p</kbd></div>
+      <div class="flex justify-between"><span>Skip (out today)</span><kbd class="kbd">s</kbd></div>
+      <div class="flex justify-between"><span>Back to the board</span><kbd class="kbd">q</kbd></div>
     </div>
-    <p class="px-4 pb-4 text-[13px] text-base-600"><kbd class="kbd">j</kbd> <kbd class="kbd">k</kbd> work in Backlog Refinement and the Daily Scrum; arrows and Enter in search results.</p>
+    <p class="px-4 pb-4 text-[13px] text-base-600"><kbd class="kbd">j</kbd> <kbd class="kbd">k</kbd> also work in Backlog Refinement; arrows and Enter in search results.</p>
   </dialog>
 
   <script>
@@ -775,7 +814,7 @@
     // typing, with a modifier held, or while a dialog or the drawer is open.
     (function() {
       var GO = { b: 'board', l: 'backlog', d: '', r: 'roadmap' };
-      var GLOBAL = { i: '/inbox', m: '/my-issues', s: '/settings' };
+      var GLOBAL = { i: '/inbox', m: '/my-tickets', s: '/settings' };
       var pendingG = 0;
       function typing() {
         var a = document.activeElement;

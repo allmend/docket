@@ -7,6 +7,7 @@
             @click="htmx.ajax('POST','/tickets/{{$.TicketID}}/links',{values:{to_ticket_id:'{{.ID}}',relation_type:rel},target:'#ticket-links',swap:'outerHTML'}); closeAdd()"
             class="w-full text-left flex items-center gap-2.5 px-2.5 py-1.5 rounded hover:bg-base-300 cursor-pointer">
       <span class="mono text-[13px] text-primary-400 shrink-0">{{.DisplayID}}</span>
+      {{template "epic-badge" .}}
       <span class="text-[14px] text-base-800 truncate flex-1 min-w-0">{{.Title}}</span>
     </button>
   </li>

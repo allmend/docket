@@ -8,7 +8,7 @@ import (
 )
 
 // TestListOrgTags_OrgIsolation checks the org-wide tag list behind the New
-// Ticket dialog's track picker returns every board's tags in the caller's org
+// Ticket dialog's tag picker returns every board's tags in the caller's org
 // and nothing from another org.
 func TestListOrgTags_OrgIsolation(t *testing.T) {
 	s := requireStore(t)
@@ -31,7 +31,7 @@ func TestListOrgTags_OrgIsolation(t *testing.T) {
 		{orgA.ID, ticketA2.BoardID, "ui"},
 		{orgB.ID, ticketB.BoardID, "secret"},
 	} {
-		if _, err := s.CreateTag(ctx, tc.org, tc.board, tc.name, "#8957e5", "", nil); err != nil {
+		if _, err := s.CreateTag(ctx, tc.org, tc.board, tc.name, "#8957e5", ""); err != nil {
 			t.Fatalf("create tag %q: %v", tc.name, err)
 		}
 	}

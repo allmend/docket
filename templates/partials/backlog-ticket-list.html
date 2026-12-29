@@ -31,7 +31,7 @@
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-5 text-right shrink-0">#</span>
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-[72px] shrink-0">id</span>
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 flex-1">ticket</span>
-      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-[92px] shrink-0">tracks</span>
+      <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-[92px] shrink-0">tags</span>
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-9 shrink-0">pri</span>
       <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600 w-[68px] text-right shrink-0">est</span>
       <span class="w-6 shrink-0"></span>
@@ -185,10 +185,11 @@
   <!-- Title + blocked / depends-on marker -->
   <span class="flex items-center gap-2 flex-1 min-w-0">
     <span class="text-[15px] {{if $t.ClosedAt}}text-base-700{{else}}text-base-900{{end}} truncate min-w-0">{{$t.Title}}</span>
+    {{template "epic-chip" $t}}
     {{if not $t.ClosedAt}}{{template "blocker-chip" $t}}{{end}}
   </span>
 
-  <!-- Tracks: first tag plus a count, the column is too narrow for more -->
+  <!-- Tags: first tag plus a count, the column is too narrow for more -->
   <span class="w-[92px] shrink-0" x-show="!refineMode" x-cloak>
     {{$tags := $t.Tags}}
     {{if $tags}}

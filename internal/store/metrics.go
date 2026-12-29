@@ -61,6 +61,7 @@ func (s *Store) MetricsTicketCounts(ctx context.Context, orgID uuid.UUID) ([]Tic
 		LEFT JOIN teams te ON te.id = b.team_id
 		LEFT JOIN columns c ON c.id = t.column_id
 		WHERE t.org_id = $1
+		  AND t.kind = 'ticket'
 		  AND t.closed_at IS NULL
 		GROUP BY o.slug, te.key, column_name, priority
 	`, orgID)
@@ -92,6 +93,7 @@ func (s *Store) MetricsBacklogSize(ctx context.Context, orgID uuid.UUID) ([]Back
 		JOIN boards b ON b.id = t.board_id
 		LEFT JOIN teams te ON te.id = b.team_id
 		WHERE t.org_id = $1
+		  AND t.kind = 'ticket'
 		  AND t.sprint_id IS NULL
 		  AND t.closed_at IS NULL
 		GROUP BY o.slug, te.key
@@ -125,6 +127,7 @@ func (s *Store) MetricsBlockedCount(ctx context.Context, orgID uuid.UUID) ([]Blo
 		JOIN boards b ON b.id = t.board_id
 		LEFT JOIN teams te ON te.id = b.team_id
 		WHERE t.org_id = $1
+		  AND t.kind = 'ticket'
 		  AND t.closed_at IS NULL
 		  AND EXISTS (
 		      SELECT 1 FROM ticket_links tl

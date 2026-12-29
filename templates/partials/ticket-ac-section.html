@@ -22,7 +22,7 @@
   <!-- Card -->
   <div class="bg-base-200 border border-base-300 rounded-md divide-y divide-base-300"
        {{if not $closed}}x-data="{addOpen: window._acChain==='{{.ID}}'}"
-       x-init="if(addOpen){ window._acChain=null; $nextTick(()=>$refs.acInput && $refs.acInput.focus()) }"{{end}}>
+       x-init="if(addOpen){ window._acChain=null; $nextTick(()=>focusShown($refs.acInput)) }"{{end}}>
 
     {{range $i, $item := $items}}
     <div class="flex items-start gap-2.5 px-3 py-2 hover:bg-base-250/40 group">
@@ -61,7 +61,7 @@
     {{if not $closed}}
     <!-- Add row: button toggles to inline input -->
     <div x-show="!addOpen"
-         @click="addOpen=true; $nextTick(()=>$refs.acInput && $refs.acInput.focus())"
+         @click="addOpen=true; $nextTick(()=>focusShown($refs.acInput))"
          class="flex items-center gap-2.5 px-3 py-2 cursor-pointer text-base-600 hover:text-base-900 hover:bg-base-250/40 select-none">
       <span class="w-4 h-4 rounded-sm border border-dashed border-base-500 inline-flex items-center justify-center shrink-0 text-[12px] leading-none">+</span>
       <span class="text-[14px]">Add criterion</span>

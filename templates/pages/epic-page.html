@@ -1,0 +1,214 @@
+{{template "base" .}}
+
+{{define "title"}}{{.Ticket.DisplayID}} — {{.Ticket.Title}} — Docket{{end}}
+
+{{define "breadcrumb"}}
+<svg class="text-base-500 w-3 h-3 shrink-0" viewBox="0 0 12 16" fill="none" aria-hidden="true"><line x1="8" y1="1" x2="4" y2="15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+<span class="mono text-[13px] text-base-900 px-1.5 py-1 rounded bg-base-250">{{.Ticket.DisplayID}}</span>
+{{end}}
+
+{{define "content"}}
+{{$t := .Ticket}}
+{{$closed := .Ticket.ClosedAt}}
+
+<div id="ticket-page" class="flex-1 min-h-0 overflow-hidden flex flex-col">
+
+  {{/* Any change to the epic or its tickets fires boardUpdated. These re-fetch
+       this page and keep one part each. They sit outside those parts so their
+       hx-select isn't inherited by the buttons inside. */}}
+  <div hidden hx-get="/tickets/{{$t.DisplayID}}" hx-select="#epic-tickets" hx-target="#epic-tickets"
+       hx-swap="outerHTML" hx-trigger="boardUpdated from:body"></div>
+  <div hidden hx-get="/tickets/{{$t.DisplayID}}" hx-select="#ticket-activity" hx-target="#ticket-activity"
+       hx-swap="outerHTML" hx-trigger="boardUpdated from:body"></div>
+
+  <!-- Epic bar -->
+  <div class="shrink-0 h-11 px-5 flex items-center gap-3 border-b border-base-300 bg-base-200">
+    {{template "epic-badge" $t}}
+    <span class="mono text-[13px] text-primary-400">{{$t.DisplayID}}</span>
+    {{if $closed}}
+    <span class="inline-flex items-center h-5 px-1.5 rounded-sm bg-success/15 border border-success/30 mono text-[13px] uppercase tracking-wider text-success">closed</span>
+    {{end}}
+    <span class="mono text-[13px] text-base-600">opened {{timeAgo $t.CreatedAt}}{{if $t.CreatedByName}} by{{end}}</span>
+    {{if $t.CreatedByName}}
+    <span class="inline-flex items-center gap-1.5 mono text-[13px] text-base-800 shrink-0">
+      <span class="w-3.5 h-3.5 rounded-sm text-[#0d1117] inline-flex items-center justify-center text-[9px] font-semibold" style="background-color:{{avatarColor $t.CreatedByName}}">{{initials $t.CreatedByName}}</span>
+      {{$t.CreatedByName}}
+    </span>
+    {{end}}
+    <div class="ml-auto flex items-center gap-1">
+      {{template "ticket-close-menu" $t}}
+      <span class="w-px h-5 bg-base-300 mx-1"></span>
+      <button hx-delete="/tickets/{{$t.ID}}"
+              hx-confirm="Delete this epic permanently? Its tickets are kept."
+              hx-swap="none"
+              class="w-7 h-7 rounded text-base-700 hover:text-danger hover:bg-danger/10 inline-flex items-center justify-center">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M5.5 5V3.5h5V5M6.5 8v4.5M9.5 8v4.5M4 5l.5 8h7L12 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Two-column body -->
+  <div class="flex-1 min-h-0 grid grid-cols-[1fr_280px] overflow-hidden">
+
+    <!-- Main column -->
+    <div class="overflow-y-auto p-6 space-y-6 border-r border-base-300">
+
+      {{template "ticket-body" (dict "Ticket" $t "Board" .Board "Team" .Team)}}
+
+      <!-- The epic's tickets and progress -->
+      <section id="epic-tickets" class="space-y-2.5"
+               x-data="{ open:false, q:'',
+                         openAdd(){ this.open=true; this.$nextTick(()=>focusShown(this.$refs.epicq)) },
+                         closeAdd(){ this.open=false; this.q=''; this.$refs.epicres.innerHTML=''; } }">
+        <div class="flex items-center gap-3">
+          <span class="mono text-[13px] uppercase tracking-[0.18em] text-base-600">Tickets</span>
+          {{template "epic-progress" .Progress}}
+          {{if .Progress.TotalPoints}}<span class="mono text-[13px] text-base-600">{{printf "%g" .Progress.DonePoints}} / {{printf "%g" .Progress.TotalPoints}} pt</span>{{end}}
+          {{if .Progress.Dropped}}<span class="mono text-[13px] text-base-600">{{.Progress.Dropped}} dropped</span>{{end}}
+          {{if not $closed}}
+          <button type="button" data-epic-id="{{$t.ID}}"
+                  @click="newTicketModal = true; $dispatch('new-ticket-in-epic', { id: $el.dataset.epicId })"
+                  class="ml-auto h-7 px-2.5 rounded text-[13px] text-base-800 hover:text-base-950 bg-base-250 hover:bg-base-300 border border-base-350">+ New ticket</button>
+          {{end}}
+        </div>
+
+        {{if and .Progress.Complete (not $closed)}}
+        <div class="flex items-center gap-3 px-3 py-2 rounded bg-success/10 border border-success/30 text-[14px] text-base-900">
+          All tickets are done.
+          <form hx-post="/tickets/{{$t.ID}}/close" hx-swap="none" class="ml-auto">
+            <input type="hidden" name="reason" value="done">
+            <button type="submit" class="h-7 px-2.5 rounded text-[13px] bg-base-250 hover:bg-base-300 border border-base-350 text-base-900">Close epic</button>
+          </form>
+        </div>
+        {{end}}
+
+        <div class="bg-base-150 border border-base-300 rounded shadow-sunk divide-y divide-base-300">
+          {{range .Tickets}}
+          <div class="group/row flex items-center gap-3 px-3 py-2 hover:bg-base-200/40">
+            <a href="/tickets/{{.DisplayID}}" class="mono text-[13px] w-[72px] shrink-0 {{if .ClosedAt}}text-base-600 line-through{{else}}text-primary-400 hover:text-primary-300{{end}}">{{.DisplayID}}</a>
+            <span class="text-[14px] truncate flex-1 min-w-0 {{if .ClosedAt}}text-base-600{{else}}text-base-900{{end}}">{{.Title}}</span>
+            {{if .StoryPoints}}<span class="mono text-[13px] text-base-600 shrink-0">{{deref .StoryPoints}} pt</span>{{end}}
+            {{if .ClosedAt}}
+            <span class="inline-flex items-center h-5 px-1.5 rounded-sm border bg-success/15 border-success/30 text-success mono text-[12px] uppercase tracking-wider whitespace-nowrap max-w-[160px]"><span class="truncate">{{with closeReasonLabel (derefStr .CloseReason)}}{{.}}{{else}}closed{{end}}</span></span>
+            <span class="w-5 shrink-0"></span>
+            {{else}}
+            <span class="inline-flex items-center h-5 px-1.5 rounded-sm border bg-base-250 border-base-350 text-base-700 mono text-[12px] uppercase tracking-wider">open</span>
+            <button hx-put="/tickets/{{.ID}}/epic" hx-vals='{"epic_id":""}' hx-swap="none"
+                    class="opacity-0 group-hover/row:opacity-100 focus:opacity-100 w-5 h-5 inline-flex items-center justify-center rounded-sm text-base-600 hover:text-danger hover:bg-danger/10 transition"
+                    aria-label="Remove from epic" title="Remove from epic">
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 3 10 10M13 3 3 13"/></svg>
+            </button>
+            {{end}}
+          </div>
+          {{else}}
+          {{if $closed}}<div class="px-3 py-2 text-[14px] text-base-600">No tickets.</div>{{end}}
+          {{end}}
+
+          {{if not $closed}}
+          <div x-show="!open" @click="openAdd()"
+               class="flex items-center gap-2.5 px-3 py-2 cursor-pointer text-base-600 hover:text-base-900 hover:bg-base-200/40 select-none">
+            <span class="w-4 h-4 rounded-sm border border-dashed border-base-500 inline-flex items-center justify-center shrink-0 text-[12px] leading-none">+</span>
+            <span class="text-[14px]">Add existing ticket</span>
+          </div>
+          <div x-show="open" x-cloak class="flex items-center gap-3 px-3 py-2 bg-base-200/40">
+            <div class="relative flex-1 min-w-0">
+              <input x-ref="epicq" x-model="q"
+                     @input.debounce.250="q.trim() ? htmx.ajax('GET','/tickets/{{$t.ID}}/epic-search?q='+encodeURIComponent(q.trim()),{target:$refs.epicres,swap:'innerHTML'}) : ($refs.epicres.innerHTML='')"
+                     @keydown.escape.stop="closeAdd()"
+                     placeholder="Search by ticket ID or title, in any workspace…" autocomplete="off" spellcheck="false"
+                     class="w-full h-8 px-2.5 bg-base-100 border border-base-300 rounded mono text-[13px] text-base-900 placeholder:text-base-600 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"/>
+              <div x-ref="epicres" class="absolute left-0 right-0 top-full mt-1 z-50"></div>
+            </div>
+            <button type="button" data-esc-cancel @click="closeAdd()"
+                    class="w-5 h-5 inline-flex items-center justify-center rounded-sm text-base-600 hover:text-danger hover:bg-danger/10 shrink-0" aria-label="Cancel">
+              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 3 10 10M13 3 3 13"/></svg>
+            </button>
+          </div>
+          {{end}}
+        </div>
+      </section>
+
+      <!-- Linked work -->
+      {{template "ticket-links" (dict "TicketID" $t.ID "Links" .Links "Closed" $closed)}}
+
+      <!-- Activity: comments + history -->
+      <section class="space-y-3">
+        <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600">Activity</div>
+        <div id="ticket-activity" class="relative pl-5 space-y-3">
+          <span class="absolute left-[5.5px] top-1.5 bottom-1.5 w-px bg-base-300"></span>
+          {{template "ticket-activity" (dict "Activity" .Activity "Ring" "ring-base-100")}}
+        </div>
+
+        <!-- Comment composer -->
+        {{if not $closed}}
+        <form hx-post="/tickets/{{$t.ID}}/comments"
+              hx-target="#ticket-activity"
+              hx-swap="beforeend"
+              hx-on::after-request="if(event.detail.successful) this.reset()"
+              class="flex flex-col gap-2 pt-4 border-t border-base-300">
+          {{/* Rows 6 ≈ the visual pane's min-h-[9rem], so the box doesn't jump on
+               mode switch. Note space-y-3 on the section beats any mt-* here. */}}
+          {{template "rich-editor" (dict "Name" "body" "Value" "" "Placeholder" "Leave a comment… (@username, #TICKET-ID)" "Rows" "6")}}
+          <div class="flex justify-end">
+            <button type="submit"
+                    class="bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium text-[13px] px-2.5 py-1 rounded">
+              Comment
+            </button>
+          </div>
+        </form>
+        {{end}}
+      </section>
+
+    </div>
+
+    <!-- Sidebar -->
+    <aside class="overflow-y-auto p-5 space-y-4 bg-base-200/40">
+
+      <!-- Status -->
+      <div>
+        <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Status</div>
+        <div class="px-1 py-1 text-[14px] {{if $closed}}text-success{{else}}text-base-900{{end}}">{{if $closed}}Closed{{with $t.CloseReason}}{{with closeReasonLabel .}} · {{.}}{{end}}{{end}}{{else}}Open{{end}}</div>
+      </div>
+
+      <!-- Lead (optional) -->
+      <div>
+        <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Lead</div>
+        {{$lead := derefStr $t.AssigneeName}}
+        {{if $closed}}
+        <div class="px-1 py-1 text-[14px] {{if $lead}}text-base-900{{else}}text-base-600{{end}}">{{if $lead}}{{$lead}}{{else}}No lead{{end}}</div>
+        {{else}}
+        <div class="selwrap">
+          <select name="lead_id" aria-label="Lead" hx-put="/tickets/{{$t.ID}}/lead" hx-trigger="change" hx-swap="none" class="metasel">
+            <option value="">No lead</option>
+            {{range .Members}}
+            <option value="{{.ID}}" {{if $t.AssigneeID}}{{if eq .ID.String $t.AssigneeID.String}}selected{{end}}{{end}}>{{.Name}}</option>
+            {{end}}
+          </select>
+          <svg class="chev text-base-600" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        {{end}}
+      </div>
+
+      <!-- Timestamps -->
+      <div class="pt-3 border-t border-base-300 space-y-1.5 mono text-[13px] text-base-700">
+        <div class="flex justify-between">
+          <span class="text-base-600">created</span>
+          <span>{{localTime $t.CreatedAt "datetime"}}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-base-600">updated</span>
+          <span>{{timeAgo $t.UpdatedAt}}</span>
+        </div>
+        {{if $closed}}
+        <div class="flex justify-between">
+          <span class="text-base-600">closed</span>
+          <span class="text-success">{{localTime $closed "datetime"}}</span>
+        </div>
+        {{end}}
+      </div>
+
+    </aside>
+
+  </div>
+</div>
+{{end}}

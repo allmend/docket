@@ -187,7 +187,10 @@
         </div>
       </div>
 
-      <!-- Tracks -->
+      <!-- Part of (epic) -->
+      {{template "ticket-epic" (dict "Ticket" $t "Epics" .Epics)}}
+
+      <!-- Tags -->
       {{template "ticket-tags" (dict "Ticket" $t "Tags" .Tags "BoardTags" .BoardTags)}}
 
       <!-- Timestamps -->

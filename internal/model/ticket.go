@@ -43,8 +43,12 @@ type Ticket struct {
 	ClosedAt           *time.Time `json:"closed_at,omitempty"`
 	CloseReason        *string    `json:"close_reason,omitempty"`
 	Tags               []Tag      `json:"tags,omitempty"`
+	Kind               TicketKind `json:"kind"`              // "ticket" or "epic"
+	EpicID             *uuid.UUID `json:"epic_id,omitempty"` // the epic this ticket is part of
 
 	// Denormalised for display — populated by joins
+	EpicRef       string  `json:"epic,omitempty"` // display ID of the epic, e.g. "BE-12"
+	EpicTitle     string  `json:"epic_title,omitempty"`
 	AssigneeName  *string `json:"assignee_name,omitempty"`
 	CreatedByName string  `json:"created_by_name"`
 	Assignees     []User  `json:"assignees,omitempty"` // populated by board view bulk-load

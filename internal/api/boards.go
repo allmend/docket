@@ -107,15 +107,15 @@ func (h *Handler) boardViewData(r *http.Request, view *model.BoardView) map[stri
 		"SprintID":            sprintID,
 		"ActiveSprintSection": view.ActiveSprintSection,
 		"HasPlanningSprint":   hasPlanningSprint,
-		// Read by the board filter's Tracks section (board-columns.html). The
+		// Read by the filter bar's Tags list (board-filters.html). The
 		// service has always populated it; this never passed it through, so that
 		// filter silently listed nothing.
 		"BoardTags": view.BoardTags,
 	})
 }
 
-// TrackPage renders the track (tag) detail page showing all tickets with that tag.
-func (h *Handler) TrackPage(w http.ResponseWriter, r *http.Request) {
+// TagPage renders the page of one tag, showing all tickets with that tag.
+func (h *Handler) TagPage(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
 	team, board, ok := h.boardByTeamSlug(w, r, orgID)
 	if !ok {
@@ -143,12 +143,12 @@ func (h *Handler) TrackPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Group by column
-	type trackGroup struct {
+	type tagGroup struct {
 		Name    string
 		Tickets []model.Ticket
 	}
 	seen := make(map[uuid.UUID]int)
-	var groups []trackGroup
+	var groups []tagGroup
 	inProgress, inReview, done, open, totalPts := 0, 0, 0, 0, 0
 
 	for _, t := range tickets {
@@ -160,7 +160,7 @@ func (h *Handler) TrackPage(w http.ResponseWriter, r *http.Request) {
 			groups[idx].Tickets = append(groups[idx].Tickets, t)
 		} else {
 			seen[t.ColumnID] = len(groups)
-			groups = append(groups, trackGroup{Name: name, Tickets: []model.Ticket{t}})
+			groups = append(groups, tagGroup{Name: name, Tickets: []model.Ticket{t}})
 		}
 		col := strings.ToLower(name)
 		switch {
@@ -177,7 +177,7 @@ func (h *Handler) TrackPage(w http.ResponseWriter, r *http.Request) {
 	}
 	open = len(tickets) - done
 
-	h.render(w, "track.html", h.pageData(r, map[string]any{
+	h.render(w, "tag.html", h.pageData(r, map[string]any{
 		"Tag":        tag,
 		"Board":      board,
 		"Team":       team,
@@ -352,13 +352,23 @@ func (h *Handler) BoardRoadmap(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "roadmap not found", http.StatusInternalServerError)
 		return
 	}
+	epics, err := h.tickets.ListEpics(r.Context(), orgID, board.ID)
+	if err != nil {
+		http.Error(w, "failed to load epics", http.StatusInternalServerError)
+		return
+	}
+	openEpics, closedEpics := model.SplitEpics(epics)
+	members, _ := h.teams.ListTeamMembers(r.Context(), orgID, team.ID)
 	upcoming, completed := model.SplitRoadmap(sprints)
 	h.render(w, "roadmap.html", h.pageData(r, map[string]any{
-		"Board":     board,
-		"Team":      team,
-		"Sprints":   sprints,
-		"Upcoming":  upcoming,
-		"Completed": completed,
+		"Board":       board,
+		"Team":        team,
+		"Sprints":     sprints,
+		"Upcoming":    upcoming,
+		"Completed":   completed,
+		"OpenEpics":   openEpics,
+		"ClosedEpics": closedEpics,
+		"Members":     members,
 	}))
 }
 

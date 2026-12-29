@@ -26,9 +26,9 @@ func (h *Handler) SettingsPage(w http.ResponseWriter, r *http.Request) {
 		"Tokens":  tokenList,
 		"Tab":     tab,
 		// settings.html is shared with the workspace-settings branch; this is
-		// the org-level view, which has no team, tracks or columns.
+		// the org-level view, which has no team, tags or columns.
 		"Team":    nil,
-		"Tracks":  nil,
+		"Tags":    nil,
 		"Columns": nil,
 		"Board":   nil,
 	}))

@@ -15,7 +15,7 @@ import (
 )
 
 // orgWorld is one org with a bit of everything: a workspace, a board with an
-// active sprint, tickets in and out of it, a track, a comment, history, a
+// active sprint, tickets in and out of it, a tag, a comment, history, a
 // blocking link, an assignee, a DoD item, a retro card and an API token. Every
 // name in it carries the org's marker, so a leak shows up as text.
 type orgWorld struct {
@@ -32,6 +32,7 @@ type orgWorld struct {
 	link              *model.TicketLink
 	retro             *model.RetroBoard
 	card              *model.RetroCard
+	epic              *model.Ticket
 	token             *model.APIToken
 }
 
@@ -75,7 +76,11 @@ func buildOrgWorld(t *testing.T, marker string) *orgWorld {
 	w.backlog, err = st.CreateTicket(ctx, w.org.ID, w.board.ID, w.col.ID, w.user.ID, &w.team.ID, 2, marker+" backlog ticket", "", model.PriorityLow, 2000)
 	must(err, "backlog ticket")
 
-	w.tag, err = st.CreateTag(ctx, w.org.ID, w.board.ID, marker+" Track", "#10b981", "", nil)
+	w.epic, err = st.CreateEpic(ctx, w.org.ID, w.board.ID, w.col.ID, w.user.ID, &w.team.ID, 3, marker+" epic", "", &w.user.ID)
+	must(err, "epic")
+	must(st.SetTicketEpic(ctx, w.org.ID, w.backlog.ID, &w.epic.ID), "ticket in epic")
+
+	w.tag, err = st.CreateTag(ctx, w.org.ID, w.board.ID, marker+" Tag", "#10b981", "")
 	must(err, "tag")
 	must(st.AddTagToTicket(ctx, w.org.ID, w.inSprint.ID, w.tag.ID), "tag ticket")
 	must(st.AddTicketAssignee(ctx, w.org.ID, w.inSprint.ID, w.user.ID), "assignee")
@@ -102,7 +107,7 @@ func (w *orgWorld) ids() []string {
 	out := []string{w.marker, w.org.ID.String(), w.user.ID.String(), w.team.ID.String(),
 		w.board.ID.String(), w.col.ID.String(), w.sprint.ID.String(), w.inSprint.ID.String(),
 		w.backlog.ID.String(), w.tag.ID.String(), w.comment.ID.String(), w.link.ID.String(),
-		w.retro.ID.String(), w.card.ID.String(), w.token.ID.String()}
+		w.retro.ID.String(), w.card.ID.String(), w.token.ID.String(), w.epic.ID.String()}
 	return out
 }
 
@@ -157,6 +162,8 @@ func TestTwoOrgs_ReadPathsNeverCrossOrgs(t *testing.T) {
 		check("ListUsers", v8, err)
 		v9, err := st.ListTeamMembersForOrg(ctx, org)
 		check("ListTeamMembersForOrg", v9, err)
+		v10, err := st.ListOpenEpics(ctx, org)
+		check("ListOpenEpics", v10, err)
 		for _, q := range []string{"ORG", "ticket", b.marker, "BRA-1"} {
 			s1, err := st.SearchTickets(ctx, org, q, 50)
 			check("SearchTickets "+q, s1, err)
@@ -164,6 +171,8 @@ func TestTwoOrgs_ReadPathsNeverCrossOrgs(t *testing.T) {
 			check("SearchTicketsForMention "+q, s2, err)
 			s3, err := st.SearchTicketsForLink(ctx, org, a.backlog.ID, q)
 			check("SearchTicketsForLink "+q, s3, err)
+			s6, err := st.SearchTicketsForEpic(ctx, org, a.epic.ID, q)
+			check("SearchTicketsForEpic "+q, s6, err)
 			s4, err := st.SearchUsers(ctx, org, q)
 			check("SearchUsers "+q, s4, err)
 			s5, err := st.SearchNonMembers(ctx, org, a.team.ID, q)
@@ -199,8 +208,8 @@ func TestTwoOrgs_ReadPathsNeverCrossOrgs(t *testing.T) {
 		}
 		v6, err := st.ListTags(ctx, org, w.board.ID)
 		r("ListTags", v6, err)
-		v7, err := st.ListTrackStats(ctx, org, w.board.ID)
-		r("ListTrackStats", v7, err)
+		v7, err := st.ListTagStats(ctx, org, w.board.ID)
+		r("ListTagStats", v7, err)
 		v8, err := st.ListTicketTags(ctx, org, w.inSprint.ID)
 		r("ListTicketTags", v8, err)
 		v9, err := st.BulkListTicketTags(ctx, org, w.board.ID)
@@ -300,6 +309,10 @@ func TestTwoOrgs_ReadPathsNeverCrossOrgs(t *testing.T) {
 		r("ListTicketAssignees", v53, err)
 		v54, err := st.GetUserByID(ctx, org, w.user.ID)
 		r("GetUserByID", v54, err)
+		v55, err := st.ListEpics(ctx, org, w.board.ID)
+		r("ListEpics", v55, err)
+		v56, err := st.ListEpicTickets(ctx, org, w.epic.ID)
+		r("ListEpicTickets", v56, err)
 		cm, ck, err := st.GetColumnMeta(ctx, org, w.col.ID)
 		r("GetColumnMeta", []string{cm, ck}, err)
 	}

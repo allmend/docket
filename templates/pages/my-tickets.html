@@ -1,6 +1,6 @@
 {{template "base" .}}
 
-{{define "title"}}My Issues — Docket{{end}}
+{{define "title"}}My tickets — Docket{{end}}
 
 {{define "content"}}
 <div class="flex-1 overflow-y-auto">
@@ -9,7 +9,7 @@
     <!-- Header -->
     <div class="flex items-end justify-between mb-5">
       <div>
-        <h1 class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950">My issues</h1>
+        <h1 class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950">My tickets</h1>
         <div class="mono text-[14px] text-base-700 mt-0.5">
           {{if .CurrentUser}}Assigned to <span class="text-base-900">{{.CurrentUser.Name}}</span> · {{end}}{{.Total}} open{{if .TotalPoints}} · {{.TotalPoints}} pt{{end}}
         </div>
@@ -85,7 +85,7 @@
       <div class="w-14 h-14 rounded-lg bg-base-150 border border-base-300 inline-flex items-center justify-center mb-4 shadow-sunk">
         <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="#6e7681" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.4"/><path d="M3.5 13c0-2.3 2-3.6 4.5-3.6s4.5 1.3 4.5 3.6" stroke-linecap="round"/></svg>
       </div>
-      <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1">No open issues</div>
+      <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1">No open tickets</div>
       <p class="text-[14px] text-base-700">Tickets assigned to you will appear here.</p>
     </div>
     {{end}}

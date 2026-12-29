@@ -1,0 +1,16 @@
+{{/* Epic markers, shared by every surface that lists tickets so an epic looks
+     the same everywhere. Both take a model.Ticket. */}}
+
+{{define "epic-icon"}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" class="shrink-0" aria-hidden="true"><path d="M8 2 14 5 8 8 2 5 8 2ZM2 8l6 3 6-3M2 11l6 3 6-3" stroke-linejoin="round" stroke-linecap="round"/></svg>{{end}}
+
+{{/* epic-badge: marks a ticket that is itself an epic, or nothing. */}}
+{{define "epic-badge"}}{{if .IsEpic}}<span class="inline-flex items-center gap-1 h-5 px-1.5 rounded-sm bg-track-teal/15 border border-track-teal/30 mono text-[12px] uppercase tracking-wider text-track-teal shrink-0">{{template "epic-icon"}}epic</span>{{end}}{{end}}
+
+{{/* epic-chip: the epic a ticket is part of, or nothing. */}}
+{{define "epic-chip"}}{{if .EpicID}}<span title="Part of {{.EpicRef}} {{.EpicTitle}}" class="inline-flex items-center gap-1 h-4 px-1 min-w-0 max-w-[180px] rounded-sm bg-track-teal/10 border border-track-teal/25 text-[12px] text-track-teal">{{template "epic-icon"}}<span class="truncate">{{.EpicTitle}}</span></span>{{end}}{{end}}
+
+{{/* epic-progress: "x / y done" with a bar. Takes a model.EpicProgress. */}}
+{{define "epic-progress"}}<span class="inline-flex items-center gap-3 shrink-0" {{if .Dropped}}title="{{.Dropped}} closed without being done, not counted"{{end}}>
+  <span class="mono text-[13px] text-base-700">{{.Done}} / {{.Total}} done</span>
+  <span class="w-24 h-1.5 bg-base-300 rounded-sm overflow-hidden"><span class="block h-full bg-primary-500 rounded-sm" style="width:{{.Pct}}%"></span></span>
+</span>{{end}}

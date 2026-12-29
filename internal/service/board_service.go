@@ -46,7 +46,7 @@ func NewBoardService(st *store.Store) *BoardService {
 	return &BoardService{store: st}
 }
 
-// annotateTickets attaches the bulk-loaded assignees, tracks, and blocked /
+// annotateTickets attaches the bulk-loaded assignees, tags, and blocked /
 // waiting markers to each ticket, so board cards render without N+1 queries.
 func annotateTickets(tickets []model.Ticket, assignees map[uuid.UUID][]model.User, tags map[uuid.UUID][]model.Tag, blockedBy, waitingOn map[uuid.UUID]string) {
 	for i := range tickets {
@@ -277,20 +277,14 @@ func (s *BoardService) RenameColumn(ctx context.Context, orgID, columnID uuid.UU
 	return s.store.RenameColumn(ctx, orgID, columnID, name)
 }
 
-// MoveColumn moves a column one step left (dir < 0) or right (dir > 0) by
-// swapping positions with its neighbour. Moving past either end is invalid
-// input. The first column is the default drop target, so moving another
-// column to the front changes where new tickets land.
-func (s *BoardService) MoveColumn(ctx context.Context, orgID, boardID, columnID uuid.UUID, dir int) error {
-	cols, err := s.store.ListColumns(ctx, orgID, boardID)
-	if err != nil {
-		return err
+// ReorderColumns puts a board's columns in the given order, which must name
+// every column on the board.
+func (s *BoardService) ReorderColumns(ctx context.Context, orgID, boardID uuid.UUID, ids []uuid.UUID) error {
+	err := s.store.ReorderColumns(ctx, orgID, boardID, ids)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: the columns have changed, reload the page and try again", ErrInvalidInput)
 	}
-	neighbour, err := columnNeighbour(cols, columnID, dir)
-	if err != nil {
-		return err
-	}
-	return s.store.SwapColumnPositions(ctx, orgID, boardID, columnID, neighbour)
+	return err
 }
 
 // DeleteColumn removes an empty, non-Done column. A board keeps at least one
@@ -624,7 +618,7 @@ func (s *BoardService) ListBoardTags(ctx context.Context, orgID, boardID uuid.UU
 	return s.store.ListTags(ctx, orgID, boardID)
 }
 
-// ListOrgTags returns every workspace's tracks in one query.
+// ListOrgTags returns every workspace's tags in one query.
 func (s *BoardService) ListOrgTags(ctx context.Context, orgID uuid.UUID) ([]model.Tag, error) {
 	return s.store.ListOrgTags(ctx, orgID)
 }
@@ -637,16 +631,16 @@ func (s *BoardService) ListTicketsByTag(ctx context.Context, orgID, tagID uuid.U
 	return s.store.ListTicketsByTag(ctx, orgID, tagID)
 }
 
-func (s *BoardService) CreateTag(ctx context.Context, orgID, boardID uuid.UUID, name, color, description string, leadUserID *uuid.UUID) (*model.Tag, error) {
-	return s.store.CreateTag(ctx, orgID, boardID, name, color, description, leadUserID)
+func (s *BoardService) CreateTag(ctx context.Context, orgID, boardID uuid.UUID, name, color, description string) (*model.Tag, error) {
+	return s.store.CreateTag(ctx, orgID, boardID, name, color, description)
 }
 
-func (s *BoardService) UpdateTag(ctx context.Context, orgID, tagID uuid.UUID, name, color, description string, leadUserID *uuid.UUID) (*model.Tag, error) {
-	return s.store.UpdateTag(ctx, orgID, tagID, name, color, description, leadUserID)
+func (s *BoardService) UpdateTag(ctx context.Context, orgID, tagID uuid.UUID, name, color, description string) (*model.Tag, error) {
+	return s.store.UpdateTag(ctx, orgID, tagID, name, color, description)
 }
 
-func (s *BoardService) ListTrackStats(ctx context.Context, orgID, boardID uuid.UUID) ([]model.TrackStat, error) {
-	return s.store.ListTrackStats(ctx, orgID, boardID)
+func (s *BoardService) ListTagStats(ctx context.Context, orgID, boardID uuid.UUID) ([]model.TagStat, error) {
+	return s.store.ListTagStats(ctx, orgID, boardID)
 }
 
 func (s *BoardService) DeleteTag(ctx context.Context, orgID, tagID uuid.UUID) error {
@@ -710,6 +704,11 @@ func (s *BoardService) SetMemberCapacity(ctx context.Context, orgID, sprintID, u
 func (s *BoardService) AddTagToTicket(ctx context.Context, orgID, ticketID, tagID uuid.UUID) error {
 	if err := assertTicketOpen(ctx, s.store, orgID, ticketID); err != nil {
 		return err
+	}
+	if epic, err := s.store.IsEpic(ctx, orgID, ticketID); err != nil {
+		return err
+	} else if epic {
+		return errEpic("has no tags")
 	}
 	return s.store.AddTagToTicket(ctx, orgID, ticketID, tagID)
 }

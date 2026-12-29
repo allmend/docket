@@ -42,6 +42,12 @@ func (h *Handler) CreateGlobalTicket(w http.ResponseWriter, r *http.Request) {
 		priority = model.PriorityNone
 	}
 
+	epicID, err := formUUID(r, "epic_id")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	board, err := h.boards.GetBoardByTeam(r.Context(), orgID, teamID)
 	if err != nil {
 		http.Error(w, "team has no board", http.StatusBadRequest)
@@ -73,6 +79,11 @@ func (h *Handler) CreateGlobalTicket(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_ = h.boards.AddTagToTicket(r.Context(), orgID, ticket.ID, uid)
+	}
+	if epicID != nil {
+		if err := h.tickets.SetEpic(r.Context(), orgID, ticket.ID, epicID, userID); err != nil {
+			slog.Error("set epic on new ticket", "err", err, "org_id", orgID, "ticket_id", ticket.ID)
+		}
 	}
 	if raw := r.FormValue("story_points"); raw != "" {
 		if pts, err := strconv.ParseFloat(raw, 64); err == nil {
@@ -138,6 +149,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		// the keys must still be present — the drawer template reads them.
 		"Links":            []model.TicketLink{},
 		"SprintActive":     false,
+		"Epics":            h.epicOptions(r, orgID, ticket),
 		"ActivityDeferred": false,
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
 	})
@@ -190,6 +202,7 @@ func (h *Handler) CreateBacklogTicket(w http.ResponseWriter, r *http.Request) {
 		// the keys must still be present — the drawer template reads them.
 		"Links":            []model.TicketLink{},
 		"SprintActive":     false,
+		"Epics":            h.epicOptions(r, orgID, ticket),
 		"ActivityDeferred": false,
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
 	})
@@ -199,6 +212,13 @@ func (h *Handler) CreateBacklogTicket(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) TicketQuickView(w http.ResponseWriter, r *http.Request) {
 	ticket, orgID, ok := h.ticketFromPath(w, r)
 	if !ok {
+		return
+	}
+
+	// An epic has a page, not a drawer.
+	if ticket.IsEpic() {
+		w.Header().Set("HX-Redirect", "/tickets/"+ticket.DisplayID())
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
@@ -237,6 +257,7 @@ func (h *Handler) TicketQuickView(w http.ResponseWriter, r *http.Request) {
 		"BoardTags":        boardTags,
 		"DodItems":         dodItems,
 		"SprintActive":     sprintActive,
+		"Epics":            h.epicOptions(r, orgID, ticket),
 		"CurrentUser":      h.auth.GetCurrentUser(r.Context()),
 	})
 }
@@ -269,6 +290,11 @@ func (h *Handler) TicketPage(w http.ResponseWriter, r *http.Request) {
 		team, _ = h.teams.GetTeam(r.Context(), orgID, *board.TeamID)
 	}
 
+	if ticket.IsEpic() {
+		h.renderEpicPage(w, r, orgID, ticket, board, team)
+		return
+	}
+
 	comments, _ := h.comments.ListComments(r.Context(), orgID, ticket.ID)
 	h.stampCommentsEditable(r, comments)
 	history, _ := h.comments.ListHistory(r.Context(), orgID, ticket.ID)
@@ -298,6 +324,7 @@ func (h *Handler) TicketPage(w http.ResponseWriter, r *http.Request) {
 		"BoardTags":    boardTags,
 		"DodItems":     dodItems,
 		"SprintActive": sprintActive,
+		"Epics":        h.epicOptions(r, orgID, ticket),
 	}))
 }
 
@@ -468,7 +495,7 @@ func (h *Handler) DeleteTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.tickets.DeleteTicket(r.Context(), orgID, ticket.ID); err != nil {
+	if err := h.tickets.DeleteTicket(r.Context(), orgID, ticket.ID, service.UserIDFromContext(r.Context())); err != nil {
 		http.Error(w, "failed to delete ticket", http.StatusInternalServerError)
 		return
 	}
@@ -476,7 +503,11 @@ func (h *Handler) DeleteTicket(w http.ResponseWriter, r *http.Request) {
 	// Back to the workspace board. This used to redirect to /boards/{id}, a
 	// route with no GET handler, so every delete from the permalink page ended
 	// on an error page.
-	w.Header().Set("HX-Redirect", h.workspacePageURL(r, orgID, ticket.BoardID, "board"))
+	page := "board"
+	if ticket.IsEpic() {
+		page = "roadmap"
+	}
+	w.Header().Set("HX-Redirect", h.workspacePageURL(r, orgID, ticket.BoardID, page))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -637,13 +668,13 @@ func (h *Handler) RemoveTicketAssignee(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) MyIssues(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) MyTickets(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
 	userID := service.UserIDFromContext(r.Context())
 
 	tickets, err := h.tickets.ListMyTickets(r.Context(), orgID, userID)
 	if err != nil {
-		http.Error(w, "failed to load issues", http.StatusInternalServerError)
+		http.Error(w, "failed to load tickets", http.StatusInternalServerError)
 		return
 	}
 
@@ -662,12 +693,12 @@ func (h *Handler) MyIssues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Group by column name (= status).
-	type issueGroup struct {
+	type statusGroup struct {
 		Name    string
 		Tickets []model.Ticket
 	}
 	seen := make(map[uuid.UUID]int) // columnID → index in groups
-	var groups []issueGroup
+	var groups []statusGroup
 	for _, t := range tickets {
 		name := colNames[t.ColumnID]
 		if name == "" {
@@ -677,7 +708,7 @@ func (h *Handler) MyIssues(w http.ResponseWriter, r *http.Request) {
 			groups[idx].Tickets = append(groups[idx].Tickets, t)
 		} else {
 			seen[t.ColumnID] = len(groups)
-			groups = append(groups, issueGroup{Name: name, Tickets: []model.Ticket{t}})
+			groups = append(groups, statusGroup{Name: name, Tickets: []model.Ticket{t}})
 		}
 	}
 
@@ -688,7 +719,7 @@ func (h *Handler) MyIssues(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.render(w, "my-issues.html", h.pageData(r, map[string]any{
+	h.render(w, "my-tickets.html", h.pageData(r, map[string]any{
 		"Groups":      groups,
 		"Total":       len(tickets),
 		"TotalPoints": totalPts,

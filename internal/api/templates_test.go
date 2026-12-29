@@ -21,7 +21,7 @@ func TestParseTemplates(t *testing.T) {
 	pages := []string{
 		"board.html", "planning.html", "backlog.html", "daily.html",
 		"dashboard.html", "team.html", "teams.html", "ticket-page.html",
-		"login.html", "inbox.html", "my-issues.html", "settings.html",
+		"login.html", "inbox.html", "my-tickets.html", "settings.html",
 		"retro.html", "retros.html", "roadmap.html", "sprint-review.html",
 	}
 	for _, name := range pages {
@@ -33,7 +33,7 @@ func TestParseTemplates(t *testing.T) {
 	// Cross-file template references that have broken before.
 	lookups := map[string][]string{
 		"planning.html":         {"planning-columns", "board-column", "backlog-planning-card", "add-column-card"},
-		"board.html":            {"board-columns", "board-card"},
+		"board.html":            {"board-columns", "board-card", "board-filters"},
 		"planning-columns.html": {"board-column", "backlog-planning-card", "add-column-card"},
 		"board-columns.html":    {"board-card", "add-column-card"},
 		// The activity stream is one shared partial used by the drawer and the

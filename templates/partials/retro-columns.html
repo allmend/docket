@@ -68,7 +68,7 @@
 
 {{define "retro-add-form"}}
 {{if not .Closed}}
-<div x-data="{open:false}" @retro-add.window="if($event.detail.col==='{{.Col}}') { open=true; $nextTick(()=>$el.querySelector('textarea')?.focus()) }">
+<div x-data="{open:false}" @retro-add.window="if($event.detail.col==='{{.Col}}') { open=true; $nextTick(()=>focusShown($el.querySelector('textarea'))) }">
   <form x-show="open" x-cloak
         hx-post="/boards/{{.BoardID}}/retro/{{.RetroBoardID}}/cards"
         hx-target="#retro-columns" hx-swap="innerHTML"

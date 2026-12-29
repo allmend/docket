@@ -35,8 +35,17 @@
       {{else if eq .Field "assignee"}}
         {{if .NewValue}}assigned <span class="text-base-900">{{.NewValue}}</span>
         {{else}}unassigned <span class="text-base-900">{{.OldValue}}</span>{{end}}
-      {{else if eq .Field "closed"}}closed this ticket{{with closeReasonLabel .NewValue}} — <span class="text-base-900">{{.}}</span>{{end}}
-      {{else if eq .Field "reopened"}}reopened this ticket
+      {{else if eq .Field "closed"}}closed this{{with closeReasonLabel .NewValue}} — <span class="text-base-900">{{.}}</span>{{end}}
+      {{else if eq .Field "reopened"}}reopened this
+      {{else if eq .Field "epic"}}
+        {{if .NewValue}}made this part of <a href="/tickets/{{.NewValue}}" class="mono text-base-900 hover:underline">{{.NewValue}}</a>
+        {{else}}removed this from <span class="mono text-base-900">{{.OldValue}}</span>{{end}}
+      {{else if eq .Field "epic_ticket"}}
+        {{if .NewValue}}added <a href="/tickets/{{.NewValue}}" class="mono text-base-900 hover:underline">{{.NewValue}}</a>
+        {{else}}removed <a href="/tickets/{{.OldValue}}" class="mono text-base-900 hover:underline">{{.OldValue}}</a>{{end}}
+      {{else if eq .Field "lead"}}
+        {{if .NewValue}}made <span class="text-base-900">{{.NewValue}}</span> lead
+        {{else}}removed <span class="text-base-900">{{.OldValue}}</span> as lead{{end}}
       {{/* The stored value is a whole phrase ("blocks ENG-4", "required by
            ENG-4"), so these read as label plus clause. "linked required by"
            is not English. */}}

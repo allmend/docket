@@ -27,67 +27,6 @@
 
       <div class="flex items-center gap-2 shrink-0 ml-4">
 
-        {{/* Filter */}}
-        <div class="relative" x-data="{filterOpen:false}">
-          <button @click="filterOpen=!filterOpen"
-                  :class="activeFilterCount()>0 ? 'border-primary-500/60 text-primary-400' : 'border-base-350 text-base-900'"
-                  class="h-7 px-2.5 bg-base-250 hover:bg-base-300 border rounded text-[14px] flex items-center gap-1.5">
-            Filter
-            <span x-show="activeFilterCount()>0" x-text="activeFilterCount()"
-                  class="mono text-[12px] bg-primary-500/20 text-primary-400 rounded-sm px-1 leading-none"></span>
-          </button>
-          <div x-show="filterOpen" @click.outside="filterOpen=false"
-               class="absolute right-0 top-full mt-1 w-56 bg-base-250 border border-base-350 rounded-md shadow-pop p-3 z-20 space-y-3">
-            <div>
-              <div class="mono text-[12px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Priority</div>
-              <div class="flex gap-1">
-                {{range (slice "critical" "high" "medium" "low")}}
-                <button @click="togglePriority('{{.}}')"
-                        :class="filterPriorities.includes('{{.}}') ? 'bg-base-300 text-base-950' : 'text-base-600 hover:text-base-900'"
-                        class="flex items-center gap-1 px-1.5 py-1 rounded text-[13px]">
-                  <span class="w-1 h-2.5 rounded-sm {{priorityColor .}}"></span>
-                  <span class="mono">{{priorityLabel .}}</span>
-                </button>
-                {{end}}
-              </div>
-            </div>
-            <div>
-              <div class="mono text-[12px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Assignee</div>
-              <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                <template x-for="name in boardAssignees()" :key="name">
-                  <button @click="toggleAssignee(name)"
-                          :class="filterAssignees.includes(name) ? 'bg-base-300 text-base-950' : 'text-base-600 hover:text-base-900'"
-                          class="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[13px]">
-                    <span class="w-2 h-2 rounded-sm shrink-0" :style="'background-color:'+window.avatarColor(name)"></span>
-                    <span x-text="name"></span>
-                  </button>
-                </template>
-              </div>
-            </div>
-            {{if $.BoardTags}}
-            <div>
-              <div class="mono text-[12px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Tracks</div>
-              <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
-                {{range $.BoardTags}}
-                <button data-track="{{.Name}}"
-                        @click="toggleTrack($el.dataset.track)"
-                        :class="filterTracks.includes($el.dataset.track) ? 'bg-base-300 text-base-950' : 'text-base-600 hover:text-base-900'"
-                        class="flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[13px]">
-                  <span class="w-2 h-2 rounded-sm shrink-0" style="background-color:{{.Color}}"></span>
-                  {{.Name}}
-                </button>
-                {{end}}
-              </div>
-            </div>
-            {{end}}
-            <button @click="clearFilters()" x-show="activeFilterCount()>0"
-                    class="w-full text-center text-[13px] text-danger hover:text-danger/80">Clear filters</button>
-          </div>
-        </div>
-
-        {{/* Separator */}}
-        <div class="w-px h-5 bg-base-300 shrink-0"></div>
-
         {{/* Stand-up */}}
         {{if $team}}
         <a href="/workspaces/{{$team.Slug}}/board/daily"
@@ -129,6 +68,8 @@
       </div>
     </div>
 
+    {{template "board-filters" (dict "BoardTags" $.BoardTags "Team" $team)}}
+
     {{/* Columns grid */}}
     <div class="grid gap-3 flex-1 items-stretch"
          style="grid-template-columns: repeat({{len .Columns}}, minmax(0, 1fr))">
@@ -144,7 +85,9 @@
 
 {{else}}
 {{/* Kanban and blank boards: flex columns across the full width. */}}
-<div class="flex gap-3 px-6 py-5 min-h-full">
+<div class="px-6 py-5 flex flex-col min-h-full">
+{{template "board-filters" (dict "BoardTags" .BoardTags "Team" $team)}}
+<div class="flex gap-3 flex-1">
   {{range .Columns}}
   {{$col := .Column}}
   {{$isDone := .IsDone}}
@@ -191,18 +134,18 @@
     </div>
     {{if $isDone}}
     {{if .HiddenDone}}
-    <a href="?done=all" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
+    <a href="?done=all" onclick="let u = new URL(location); u.searchParams.set('done', 'all'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
       {{.HiddenDone}} older · show all
     </a>
     {{else if $.ShowAllDone}}
-    <a href="?" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
+    <a href="?" onclick="let u = new URL(location); u.searchParams.delete('done'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
       show the last 14 days only
     </a>
     {{end}}
     {{end}}
   </div>
   {{end}}
-  {{template "add-column-card" $team}}
+</div>
 </div>
 {{end}}
 
@@ -312,7 +255,8 @@
      data-priority="{{.Priority}}"
      data-points="{{if .StoryPoints}}{{deref .StoryPoints}}{{else}}0{{end}}"
      data-assignees="{{range .Assignees}}{{.Name}}|{{end}}"
-     data-tracks="{{range .Tags}}{{.Name}}|{{end}}"
+     data-tags="{{range .Tags}}{{.Name}}|{{end}}"
+     data-epic="{{.EpicRef}}" data-epic-title="{{.EpicTitle}}"
      data-created-unix="{{.CreatedAt.Unix}}">
   <div class="flex items-center justify-between">
     <div class="flex items-center gap-1.5">
@@ -326,8 +270,8 @@
     </div>
   </div>
   <p class="text-[14px] leading-[18px] text-base-900 mt-1.5">{{.Title}}</p>
-  {{if or .IsBlocked .IsWaiting}}
-  <div class="flex items-center gap-1.5 mt-1.5">{{template "blocker-chip" .}}</div>
+  {{if or .EpicID .IsBlocked .IsWaiting}}
+  <div class="flex flex-wrap items-center gap-1.5 mt-1.5">{{template "epic-chip" .}}{{template "blocker-chip" .}}</div>
   {{end}}
   <div class="flex items-center justify-between mt-2 pt-2 border-t border-base-300">
     <div class="flex items-center gap-1.5 min-w-0 flex-1">

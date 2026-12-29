@@ -6,7 +6,6 @@ import (
 
 	"github.com/allmend/docket/internal/model"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 const boardCols = `id, org_id, team_id, name, description, mode, created_by, created_at, updated_at`
@@ -152,7 +151,7 @@ type ColumnTicketCounts struct {
 	ActiveSprint   int
 	PlanningSprint int
 	OnBoard        int // Kanban / Blank
-	Hidden         int // backlog, completed sprints
+	Hidden         int // backlog, completed sprints, epics
 }
 
 // Visible is the number of tickets the user can see in the column.
@@ -164,8 +163,9 @@ func (s *Store) CountColumnTickets(ctx context.Context, orgID, columnID uuid.UUI
 		`SELECT
 		   COUNT(*) FILTER (WHERE b.mode = 'scrum' AND sp.status = 'active'),
 		   COUNT(*) FILTER (WHERE b.mode = 'scrum' AND sp.status = 'planning'),
-		   COUNT(*) FILTER (WHERE b.mode <> 'scrum'),
-		   COUNT(*) FILTER (WHERE b.mode = 'scrum' AND (sp.status IS NULL OR sp.status NOT IN ('active', 'planning')))
+		   COUNT(*) FILTER (WHERE b.mode <> 'scrum' AND t.kind = 'ticket'),
+		   COUNT(*) FILTER (WHERE t.kind = 'epic'
+		                       OR (b.mode = 'scrum' AND (sp.status IS NULL OR sp.status NOT IN ('active', 'planning'))))
 		 FROM tickets t
 		 JOIN boards b ON b.id = t.board_id AND b.org_id = t.org_id
 		 LEFT JOIN sprints sp ON sp.id = t.sprint_id AND sp.org_id = t.org_id
@@ -183,7 +183,7 @@ func (s *Store) FlowSummary(ctx context.Context, orgID, boardID uuid.UUID) (*mod
 		        COUNT(t.id) FILTER (WHERE t.closed_at IS NULL),
 		        COALESCE(SUM(t.story_points) FILTER (WHERE t.closed_at IS NULL), 0)::float8
 		 FROM columns c
-		 LEFT JOIN tickets t ON t.column_id = c.id AND t.org_id = c.org_id
+		 LEFT JOIN tickets t ON t.column_id = c.id AND t.org_id = c.org_id AND t.kind = 'ticket'
 		 WHERE c.org_id = $1 AND c.board_id = $2
 		 GROUP BY c.id, c.name, c.position
 		 ORDER BY c.position`,
@@ -206,7 +206,7 @@ func (s *Store) FlowSummary(ctx context.Context, orgID, boardID uuid.UUID) (*mod
 	}
 	err = s.replica.QueryRow(ctx,
 		`SELECT COUNT(*) FROM tickets
-		 WHERE org_id = $1 AND board_id = $2 AND closed_at >= NOW() - INTERVAL '7 days'`,
+		 WHERE org_id = $1 AND board_id = $2 AND kind = 'ticket' AND closed_at >= NOW() - INTERVAL '7 days'`,
 		orgID, boardID,
 	).Scan(&f.DoneLast7d)
 	return f, err
@@ -237,26 +237,26 @@ func (s *Store) RenameColumn(ctx context.Context, orgID, columnID uuid.UUID, nam
 	return &c, err
 }
 
-// SwapColumnPositions exchanges the positions of two columns on the same board
-// in one statement. Both columns must belong to the org and to boardID; if
-// either doesn't, nothing changes and pgx.ErrNoRows is returned.
-func (s *Store) SwapColumnPositions(ctx context.Context, orgID, boardID, aID, bID uuid.UUID) error {
+// ReorderColumns puts a board's columns in the order of ids. ids must be
+// exactly the board's columns, each once; otherwise (a column was added or
+// deleted meanwhile, or belongs to another board or org) nothing changes and
+// pgx.ErrNoRows is returned.
+func (s *Store) ReorderColumns(ctx context.Context, orgID, boardID uuid.UUID, ids []uuid.UUID) error {
 	tag, err := s.primary.Exec(ctx,
-		`UPDATE columns c
-		 SET position = o.position, updated_at = NOW()
-		 FROM columns o
-		 WHERE c.org_id = $1 AND o.org_id = $1
-		   AND c.board_id = $2 AND o.board_id = $2
-		   AND ((c.id = $3 AND o.id = $4) OR (c.id = $4 AND o.id = $3))`,
-		orgID, boardID, aID, bID,
+		`WITH wanted AS (
+		     SELECT id, ord FROM unnest($3::uuid[]) WITH ORDINALITY AS w(id, ord)
+		 ), board AS (
+		     SELECT id FROM columns WHERE org_id = $1 AND board_id = $2
+		 )
+		 UPDATE columns c
+		 SET position = w.ord * 1000, updated_at = NOW()
+		 FROM wanted w
+		 WHERE c.org_id = $1 AND c.board_id = $2 AND c.id = w.id
+		   AND (SELECT COUNT(*) FROM wanted) = (SELECT COUNT(*) FROM board)
+		   AND NOT EXISTS (SELECT id FROM board EXCEPT SELECT id FROM wanted)`,
+		orgID, boardID, ids,
 	)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 2 {
-		return pgx.ErrNoRows
-	}
-	return nil
+	return noRowsIfUnaffected(tag, err)
 }
 
 func (s *Store) DeleteColumn(ctx context.Context, orgID, columnID uuid.UUID) error {
@@ -289,7 +289,7 @@ func (s *Store) ListTags(ctx context.Context, orgID, boardID uuid.UUID) ([]model
 }
 
 // ListOrgTags returns every tag in the org, ordered by board then name. The
-// New Ticket dialog uses it to offer each workspace's tracks without a query
+// New Ticket dialog uses it to offer each workspace's tags without a query
 // per workspace.
 func (s *Store) ListOrgTags(ctx context.Context, orgID uuid.UUID) ([]model.Tag, error) {
 	rows, err := s.replica.Query(ctx,
@@ -312,55 +312,48 @@ func (s *Store) ListOrgTags(ctx context.Context, orgID uuid.UUID) ([]model.Tag, 
 	return tags, rows.Err()
 }
 
-func (s *Store) CreateTag(ctx context.Context, orgID, boardID uuid.UUID, name, color, description string, leadUserID *uuid.UUID) (*model.Tag, error) {
+func (s *Store) CreateTag(ctx context.Context, orgID, boardID uuid.UUID, name, color, description string) (*model.Tag, error) {
 	var t model.Tag
 	err := s.primary.QueryRow(ctx,
-		// Resolve lead_user_id through an org-scoped lookup so a cross-org user
-		// ID is stored as NULL rather than referencing another tenant's user.
-		// The board must belong to the org too, or nothing is inserted.
-		`INSERT INTO tags (org_id, board_id, name, color, description, lead_user_id)
-		 SELECT $1, $2, $3, $4, $5, (SELECT id FROM users WHERE id = $6 AND org_id = $1)
+		// The board must belong to the org, or nothing is inserted.
+		`INSERT INTO tags (org_id, board_id, name, color, description)
+		 SELECT $1, $2, $3, $4, $5
 		 WHERE EXISTS (SELECT 1 FROM boards WHERE id = $2 AND org_id = $1)
-		 RETURNING id, org_id, board_id, name, color, description, lead_user_id`,
-		orgID, boardID, name, color, description, leadUserID,
-	).Scan(&t.ID, &t.OrgID, &t.BoardID, &t.Name, &t.Color, &t.Description, &t.LeadUserID)
+		 RETURNING id, org_id, board_id, name, color, description`,
+		orgID, boardID, name, color, description,
+	).Scan(&t.ID, &t.OrgID, &t.BoardID, &t.Name, &t.Color, &t.Description)
 	if isUniqueViolation(err) {
 		return nil, ErrDuplicate // tag names are unique per board
 	}
 	return &t, err
 }
 
-func (s *Store) UpdateTag(ctx context.Context, orgID, tagID uuid.UUID, name, color, description string, leadUserID *uuid.UUID) (*model.Tag, error) {
+func (s *Store) UpdateTag(ctx context.Context, orgID, tagID uuid.UUID, name, color, description string) (*model.Tag, error) {
 	var t model.Tag
 	err := s.primary.QueryRow(ctx,
-		// lead_user_id resolved via an org-scoped lookup — a cross-org user ID
-		// becomes NULL instead of referencing another tenant's user.
-		`UPDATE tags SET name = $3, color = $4, description = $5,
-		        lead_user_id = (SELECT id FROM users WHERE id = $6 AND org_id = $1)
+		`UPDATE tags SET name = $3, color = $4, description = $5
 		 WHERE org_id = $1 AND id = $2
-		 RETURNING id, org_id, board_id, name, color, description, lead_user_id`,
-		orgID, tagID, name, color, description, leadUserID,
-	).Scan(&t.ID, &t.OrgID, &t.BoardID, &t.Name, &t.Color, &t.Description, &t.LeadUserID)
+		 RETURNING id, org_id, board_id, name, color, description`,
+		orgID, tagID, name, color, description,
+	).Scan(&t.ID, &t.OrgID, &t.BoardID, &t.Name, &t.Color, &t.Description)
 	if isUniqueViolation(err) {
 		return nil, ErrDuplicate // tag names are unique per board
 	}
 	return &t, err
 }
 
-// ListTrackStats returns the board's tags with lead names and open-ticket
-// counters for the workspace settings Tracks panel.
-func (s *Store) ListTrackStats(ctx context.Context, orgID, boardID uuid.UUID) ([]model.TrackStat, error) {
+// ListTagStats returns the board's tags with open-ticket
+// counters for the workspace settings Tags panel.
+func (s *Store) ListTagStats(ctx context.Context, orgID, boardID uuid.UUID) ([]model.TagStat, error) {
 	rows, err := s.replica.Query(ctx,
-		`SELECT g.id, g.org_id, g.board_id, g.name, g.color, g.description, g.lead_user_id,
-		        COALESCE(u.name, ''),
+		`SELECT g.id, g.org_id, g.board_id, g.name, g.color, g.description,
 		        COUNT(t.id) FILTER (WHERE t.closed_at IS NULL),
 		        COALESCE(SUM(t.story_points) FILTER (WHERE t.closed_at IS NULL), 0)
 		 FROM tags g
-		 LEFT JOIN users u ON u.id = g.lead_user_id
 		 LEFT JOIN ticket_tags tt ON tt.tag_id = g.id
-		 LEFT JOIN tickets t ON t.id = tt.ticket_id
+		 LEFT JOIN tickets t ON t.id = tt.ticket_id AND t.kind = 'ticket'
 		 WHERE g.org_id = $1 AND g.board_id = $2
-		 GROUP BY g.id, u.name
+		 GROUP BY g.id
 		 ORDER BY g.name`,
 		orgID, boardID,
 	)
@@ -368,11 +361,11 @@ func (s *Store) ListTrackStats(ctx context.Context, orgID, boardID uuid.UUID) ([
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.TrackStat
+	var out []model.TagStat
 	for rows.Next() {
-		var ts model.TrackStat
-		if err := rows.Scan(&ts.ID, &ts.OrgID, &ts.BoardID, &ts.Name, &ts.Color, &ts.Description, &ts.LeadUserID,
-			&ts.LeadName, &ts.OpenCount, &ts.OpenPoints); err != nil {
+		var ts model.TagStat
+		if err := rows.Scan(&ts.ID, &ts.OrgID, &ts.BoardID, &ts.Name, &ts.Color, &ts.Description,
+			&ts.OpenCount, &ts.OpenPoints); err != nil {
 			return nil, err
 		}
 		out = append(out, ts)
@@ -469,7 +462,7 @@ func (s *Store) AddTagToTicket(ctx context.Context, orgID, ticketID, tagID uuid.
 	_, err := s.primary.Exec(ctx,
 		`INSERT INTO ticket_tags (ticket_id, tag_id)
 		 SELECT $1, $2
-		 WHERE EXISTS (SELECT 1 FROM tickets WHERE id = $1 AND org_id = $3)
+		 WHERE EXISTS (SELECT 1 FROM tickets WHERE id = $1 AND org_id = $3 AND kind = 'ticket')
 		   AND EXISTS (SELECT 1 FROM tags    WHERE id = $2 AND org_id = $3)
 		 ON CONFLICT DO NOTHING`,
 		ticketID, tagID, orgID,
@@ -674,7 +667,7 @@ func (s *Store) DeleteSprint(ctx context.Context, orgID, sprintID uuid.UUID) err
 func (s *Store) CountBacklogTickets(ctx context.Context, orgID, boardID uuid.UUID) (int, error) {
 	var n int
 	err := s.replica.QueryRow(ctx,
-		`SELECT COUNT(*) FROM tickets WHERE org_id = $1 AND board_id = $2 AND sprint_id IS NULL`,
+		`SELECT COUNT(*) FROM tickets WHERE org_id = $1 AND board_id = $2 AND sprint_id IS NULL AND kind = 'ticket'`,
 		orgID, boardID,
 	).Scan(&n)
 	return n, err
@@ -684,7 +677,7 @@ func (s *Store) CountBacklogTickets(ctx context.Context, orgID, boardID uuid.UUI
 func (s *Store) ListBacklogTickets(ctx context.Context, orgID, boardID uuid.UUID) ([]model.Ticket, error) {
 	rows, err := s.replica.Query(ctx,
 		`SELECT `+ticketCols+ticketJoins+`
-		 WHERE t.org_id = $1 AND t.board_id = $2 AND t.sprint_id IS NULL
+		 WHERE t.org_id = $1 AND t.board_id = $2 AND t.sprint_id IS NULL AND t.kind = 'ticket'
 		 ORDER BY t.position`,
 		orgID, boardID,
 	)
@@ -760,6 +753,7 @@ func (s *Store) AssignTicketToSprint(ctx context.Context, orgID, ticketID uuid.U
 		 WHERE t.org_id = $1 AND t.id = $2
 		   AND sp.org_id = $1 AND sp.id = $3
 		   AND sp.board_id = t.board_id
+		   AND t.kind = 'ticket'
 		   AND sp.status <> 'completed'`,
 		orgID, ticketID, *sprintID,
 	)

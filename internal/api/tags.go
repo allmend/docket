@@ -82,7 +82,7 @@ func (h *Handler) CreateTag(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "color must be a #RRGGBB hex value", http.StatusBadRequest)
 		return
 	}
-	if _, err := h.boards.CreateTag(r.Context(), orgID, boardID, name, color, "", nil); err != nil {
+	if _, err := h.boards.CreateTag(r.Context(), orgID, boardID, name, color, ""); err != nil {
 		serviceError(w, err, "failed to create tag")
 		return
 	}
@@ -126,7 +126,7 @@ func (h *Handler) AddTagToTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.boards.AddTagToTicket(r.Context(), orgID, ticketID, tagID); err != nil {
-		serviceError(w, err, "failed to add label")
+		serviceError(w, err, "failed to add tag")
 		return
 	}
 	ticket, _ := h.tickets.GetTicket(r.Context(), orgID, ticketID)
@@ -155,7 +155,7 @@ func (h *Handler) RemoveTagFromTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.boards.RemoveTagFromTicket(r.Context(), orgID, ticketID, tagID); err != nil {
-		serviceError(w, err, "failed to remove label")
+		serviceError(w, err, "failed to remove tag")
 		return
 	}
 	ticket, _ := h.tickets.GetTicket(r.Context(), orgID, ticketID)

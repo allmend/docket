@@ -20,51 +20,8 @@
 {{$rounds  := len .AllAssignees}}{{if .Unassigned}}{{$rounds = add $rounds 1}}{{end}}
 
 <div class="flex-1 min-h-0 flex flex-col overflow-hidden"
-     x-data="{
-       speakerIdx: -1,
-       spokenIdxs: [],
-       selectSpeaker(idx, aid) {
-         this.speakerIdx = idx;
-         const q = aid === 'unassigned' ? 'unassigned=1' : 'assignee_id=' + aid;
-         htmx.ajax('GET', '/boards/{{$board.ID}}/daily/tickets?' + q, {target:'#daily-speaker-panel', swap:'innerHTML'});
-       },
-       next(aids) {
-         if (this.speakerIdx >= 0) this.spokenIdxs.push(this.speakerIdx);
-         const n = this.speakerIdx + 1;
-         if (n < aids.length) this.selectSpeaker(n, aids[n]);
-       },
-       pass(aids) {
-         const n = this.speakerIdx + 1;
-         if (n < aids.length) this.selectSpeaker(n, aids[n]);
-       },
-       // j/k move between people, mirroring Backlog Refinement's j/k between
-       // tickets. The speaker list is read from the DOM rather than a second copy
-       // of the assignee-id list, so it can't drift from what's rendered, and
-       // hidden rows are skipped the same way refinement skips them.
-       speakerKey(e) {
-         if (e.key !== 'j' && e.key !== 'k') return;
-         if (e.metaKey || e.ctrlKey || e.altKey) return;
-         const t = e.target;
-         if (t && (['INPUT','TEXTAREA','SELECT'].includes(t.tagName) || t.isContentEditable)) return;
-         const rows = Array.from(document.querySelectorAll('[data-speaker-row]'))
-                           .filter(r => r.offsetParent !== null);
-         if (!rows.length) return;
-         e.preventDefault();
-         const cur = rows.findIndex(r => Number(r.dataset.speakerIdx) === this.speakerIdx);
-         let next;
-         if (cur === -1) {
-           next = e.key === 'j' ? 0 : rows.length - 1;
-         } else {
-           next = e.key === 'j' ? Math.min(cur + 1, rows.length - 1) : Math.max(cur - 1, 0);
-         }
-         const row = rows[next];
-         if (row) {
-           this.selectSpeaker(Number(row.dataset.speakerIdx), row.dataset.assigneeId);
-           row.scrollIntoView({block: 'nearest'});
-         }
-       }
-     }"
-     @keydown.window="speakerKey($event)">
+     x-data="standup('{{$board.ID}}')"
+     @keydown.window="onKey($event)">
 
   <!-- Context bar -->
   <div class="shrink-0 h-12 bg-base-200 border-b border-base-300 flex items-center gap-4 px-4 whitespace-nowrap overflow-x-auto">
@@ -84,31 +41,34 @@
     <!-- Progress: X / N spoke -->
     <div class="flex items-center gap-2 shrink-0 ml-2">
       <span class="mono text-[13px] text-base-600"
-            x-text="spokenIdxs.length + ' / {{$rounds}} spoke'"></span>
+            x-text="doneCount + ' / {{$rounds}} done'"></span>
       <div class="w-24 h-1 bg-base-300 rounded-sm overflow-hidden">
         <div class="h-full bg-primary-500 transition-all"
-             :style="'width:' + Math.round(spokenIdxs.length / {{$rounds}} * 100) + '%'"></div>
+             :style="{ width: Math.round(doneCount / {{$rounds}} * 100) + '%' }"></div>
       </div>
+      <span class="mono text-[13px] text-base-900 ml-1" x-show="started" x-cloak x-text="elapsed" title="Time since the first person started"></span>
     </div>
     {{end}}
 
     <div class="ml-auto flex items-center gap-2 shrink-0">
       {{if $rounds}}
-      {{/* serialize assignee IDs for Alpine; "unassigned" is the last turn */}}
-      {{$aids := ""}}{{range $i, $u := .AllAssignees}}{{if $i}}{{$aids = printf "%s," $aids}}{{end}}{{$aids = printf "%s'%s'" $aids $u.ID}}{{end}}
-      {{if .Unassigned}}{{if .AllAssignees}}{{$aids = printf "%s," $aids}}{{end}}{{$aids = printf "%s'unassigned'" $aids}}{{end}}
-      <button type="button"
-              @click="pass([{{$aids}}])"
-              class="h-8 px-3 bg-base-250 hover:bg-base-300 border border-base-350 rounded text-[14px] text-base-900">Pass</button>
-      <button type="button"
-              @click="next([{{$aids}}])"
+      {{/* blur: after a click, Enter should mean "person done", not press the
+           button again. */}}
+      <button type="button" x-show="started && !finished" x-cloak
+              @click="skip(); if ($event.detail) $el.blur()" title="Not taking part today (s)"
+              class="h-8 px-3 bg-base-250 hover:bg-base-300 border border-base-350 rounded text-[14px] text-base-900">Skip</button>
+      <button type="button" x-show="started && !finished" x-cloak :disabled="upcoming() === -1"
+              @click="pass(); if ($event.detail) $el.blur()" title="Come back to this person last (p)"
+              class="h-8 px-3 bg-base-250 hover:bg-base-300 border border-base-350 rounded text-[14px] text-base-900 disabled:opacity-40 disabled:pointer-events-none">Pass</button>
+      <button type="button" x-show="!finished"
+              @click="next(); if ($event.detail) $el.blur()"
               class="h-8 px-3 inline-flex items-center gap-2 bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift">
-        Next person
+        <span x-text="!started ? 'Start' : upcoming() === -1 ? 'Finish' : 'Next person'">Start</span>
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8h9M9 5l3 3-3 3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       {{end}}
       {{if $team}}
-      <a href="/workspaces/{{$team.Slug}}/board"
+      <a href="/workspaces/{{$team.Slug}}/board" data-standup-end
          class="h-8 px-3 inline-flex items-center bg-base-200 hover:bg-base-250 border border-base-350 rounded text-[14px] text-base-700 hover:text-base-900">End stand-up</a>
       {{end}}
     </div>
@@ -125,9 +85,12 @@
     <div class="border-r border-base-300 overflow-y-auto bg-base-100 flex flex-col">
       <div class="sticky top-0 bg-base-100/95 backdrop-blur px-3 h-9 flex items-center justify-between border-b border-base-300 z-10">
         <span class="mono text-[13px] uppercase tracking-[0.16em] text-base-600">round · {{$rounds}}</span>
-        <span class="inline-flex items-center gap-1 mono text-[12px] text-base-600" title="Move between people">
-          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none">j</kbd>
-          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none">k</kbd>
+        <span class="inline-flex items-center gap-1 mono text-[12px] text-base-600">
+          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none" title="Next person">j</kbd>
+          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none" title="Back, undoing the last step">k</kbd>
+          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none" title="Pass: come back to this person last">p</kbd>
+          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none" title="Skip: not taking part today">s</kbd>
+          <kbd class="bg-base-250 border border-base-350 rounded-sm px-1 leading-none" title="Back to the board">q</kbd>
         </span>
       </div>
 
@@ -146,33 +109,24 @@
       <div class="flex items-center gap-2.5 pl-3 pr-3 py-2.5 cursor-pointer select-none
                   border-b border-b-base-300 border-l-2 border-l-transparent"
            data-speaker-row
-           data-speaker-idx="{{$i}}"
            data-assignee-id="{{$user.ID}}"
-           :class="speakerIdx === {{$i}} ? '!bg-base-250 ring-1 ring-info/30 !border-l-info' : 'hover:bg-base-250/40'"
-           @click="selectSpeaker({{$i}}, '{{$user.ID}}')">
+           :class="current === {{$i}} ? '!bg-base-250 ring-1 ring-info/30 !border-l-info' : 'hover:bg-base-250/40'"
+           @click="pick({{$i}})">
 
         <!-- State indicator -->
         <span class="w-5 flex items-center justify-center shrink-0">
-          <template x-if="spokenIdxs.includes({{$i}})">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="2"><path d="M3 8.5l3.2 3.2L13 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </template>
-          <template x-if="speakerIdx === {{$i}} && !spokenIdxs.includes({{$i}})">
-            <span class="w-2 h-2 rounded-full bg-info animate-pulse"></span>
-          </template>
-          <template x-if="speakerIdx !== {{$i}} && !spokenIdxs.includes({{$i}})">
-            <span class="w-2 h-2 rounded-full border border-base-500"></span>
-          </template>
+          {{template "standup-state" $i}}
         </span>
 
         <!-- Avatar -->
         <span class="w-8 h-8 rounded-sm text-[#0d1117] inline-flex items-center justify-center mono text-[13px] font-semibold shrink-0"
-              :class="speakerIdx !== {{$i}} && !spokenIdxs.includes({{$i}}) ? 'opacity-60' : ''" style="background-color:{{avatarColor $user.Name}}">{{initials $user.Name}}</span>
+              :class="current !== {{$i}} && status[{{$i}}] !== 'spoken' ? 'opacity-60' : ''" style="background-color:{{avatarColor $user.Name}}">{{initials $user.Name}}</span>
 
         <!-- Name + detail -->
         <div class="min-w-0 flex-1">
           <div class="text-[14px] truncate"
-               :class="speakerIdx === {{$i}} ? 'text-base-950 font-medium' : 'text-base-900'">{{$user.Name}}</div>
-          <div class="mono text-[12px] text-base-600">{{$tcount}}t</div>
+               :class="current === {{$i}} ? 'text-base-950 font-medium' : 'text-base-900'">{{$user.Name}}</div>
+          <div class="mono text-[12px] text-base-600">{{$tcount}}t{{template "standup-note" $i}}</div>
         </div>
 
         <!-- Right meta -->
@@ -196,26 +150,17 @@
       <div class="flex items-center gap-2.5 pl-3 pr-3 py-2.5 cursor-pointer select-none
                   border-b border-b-base-300 border-l-2 border-l-transparent"
            data-speaker-row
-           data-speaker-idx="{{$ui}}"
            data-assignee-id="unassigned"
-           :class="speakerIdx === {{$ui}} ? '!bg-base-250 ring-1 ring-info/30 !border-l-info' : 'hover:bg-base-250/40'"
-           @click="selectSpeaker({{$ui}}, 'unassigned')">
+           :class="current === {{$ui}} ? '!bg-base-250 ring-1 ring-info/30 !border-l-info' : 'hover:bg-base-250/40'"
+           @click="pick({{$ui}})">
         <span class="w-5 flex items-center justify-center shrink-0">
-          <template x-if="spokenIdxs.includes({{$ui}})">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="2"><path d="M3 8.5l3.2 3.2L13 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </template>
-          <template x-if="speakerIdx === {{$ui}} && !spokenIdxs.includes({{$ui}})">
-            <span class="w-2 h-2 rounded-full bg-info animate-pulse"></span>
-          </template>
-          <template x-if="speakerIdx !== {{$ui}} && !spokenIdxs.includes({{$ui}})">
-            <span class="w-2 h-2 rounded-full border border-base-500"></span>
-          </template>
+          {{template "standup-state" $ui}}
         </span>
         <span class="w-8 h-8 rounded-sm border border-dashed border-base-500 text-base-600 inline-flex items-center justify-center text-[13px] shrink-0">?</span>
         <div class="min-w-0 flex-1">
           <div class="text-[14px] truncate"
-               :class="speakerIdx === {{$ui}} ? 'text-base-950 font-medium' : 'text-base-900'">Unassigned</div>
-          <div class="mono text-[12px] text-base-600">{{len .Unassigned}}t</div>
+               :class="current === {{$ui}} ? 'text-base-950 font-medium' : 'text-base-900'">Unassigned</div>
+          <div class="mono text-[12px] text-base-600">{{len .Unassigned}}t{{template "standup-note" $ui}}</div>
         </div>
         <div class="flex flex-col items-end gap-1 shrink-0">
           <span class="mono text-[12px] text-base-600">{{len .Unassigned}}t</span>
@@ -257,16 +202,30 @@
     </div>
 
     <!-- Right: speaker panel -->
-    <div id="daily-speaker-panel" class="overflow-y-auto bg-base-100">
+    <div class="overflow-y-auto bg-base-100">
+    <div x-show="finished" x-cloak class="flex flex-col items-center justify-center h-full text-center px-6 py-16">
+      <div class="w-14 h-14 rounded-lg bg-success/10 border border-success/30 inline-flex items-center justify-center mb-4">
+        <svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950">All done</div>
+      <div class="mono text-[40px] leading-[48px] text-primary-400 mt-2" x-text="elapsed"></div>
+      <div class="mono text-[13px] text-base-600 mt-1" x-text="count('spoken') + ' spoke' + (count('skipped') ? ' · ' + count('skipped') + ' skipped' : '')"></div>
+      {{if $team}}
+      <a href="/workspaces/{{$team.Slug}}/board"
+         class="mt-6 h-8 px-3.5 inline-flex items-center gap-2 bg-primary-500 hover:bg-primary-400 text-[#062b1d] font-medium rounded text-[14px] shadow-lift">Back to the board</a>
+      {{end}}
+    </div>
+    <div id="daily-speaker-panel" class="h-full" x-show="!finished">
       <!-- Default empty state: prompt to select a participant -->
       <div class="flex flex-col items-center justify-center h-full text-center px-6 py-16"
-           x-show="speakerIdx === -1">
+           x-show="current === -1">
         <div class="w-14 h-14 rounded-lg bg-base-150 border border-base-300 inline-flex items-center justify-center mb-4 shadow-sunk">
           <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="#6e7681" stroke-width="1.4"><circle cx="8" cy="5.5" r="2.4"/><path d="M3.5 13c0-2.3 2-3.6 4.5-3.6s4.5 1.3 4.5 3.6" stroke-linecap="round"/></svg>
         </div>
         <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1">← select a participant</div>
-        <p class="text-[14px] text-base-700 max-w-[28ch]">Click a name in the rail or press "Next person" to start.</p>
+        <p class="text-[14px] text-base-700 max-w-[28ch]">Click a name or press <kbd class="kbd">j</kbd> to start. The clock starts with the first person.</p>
       </div>
+    </div>
     </div>
 
   </div>
@@ -274,3 +233,15 @@
 
 </div>
 {{end}}
+
+{{/* standup-state: the mark in front of a turn. Takes its index in the round. */}}
+{{define "standup-state"}}
+<template x-if="current === {{.}}"><span class="w-2 h-2 rounded-full bg-info animate-pulse"></span></template>
+<template x-if="current !== {{.}} && status[{{.}}] === 'spoken'"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="#10b981" stroke-width="2"><path d="M3 8.5l3.2 3.2L13 5" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template x-if="current !== {{.}} && status[{{.}}] === 'skipped'"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="#6e7681" stroke-width="2"><path d="M3.5 8h9" stroke-linecap="round"/></svg></template>
+<template x-if="current !== {{.}} && status[{{.}}] === 'passed'"><span class="w-2 h-2 rounded-full bg-warn"></span></template>
+<template x-if="current !== {{.}} && !status[{{.}}]"><span class="w-2 h-2 rounded-full border border-base-500"></span></template>
+{{end}}
+
+{{/* standup-note: "skipped" or "later" after a turn's ticket count. */}}
+{{define "standup-note"}}<span x-show="status[{{.}}] === 'skipped'" x-cloak> · skipped</span><span x-show="status[{{.}}] === 'passed'" x-cloak class="text-warn"> · later</span>{{end}}

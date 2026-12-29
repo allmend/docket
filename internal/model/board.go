@@ -28,7 +28,7 @@ type TeamWithBoard struct {
 	Team         Team
 	Board        *Board  // nil if the team has no board yet
 	ActiveSprint *Sprint // nil if no active sprint
-	Tags         []Tag   // board labels/tracks, empty if none
+	Tags         []Tag   // board tags, empty if none
 	Members      []User  // first few members for avatar display
 }
 
@@ -75,20 +75,18 @@ type Column struct {
 }
 
 type Tag struct {
-	ID          uuid.UUID  `json:"id"`
-	OrgID       uuid.UUID  `json:"org_id"`
-	BoardID     uuid.UUID  `json:"board_id"`
-	Name        string     `json:"name"`
-	Color       string     `json:"color"`
-	Description string     `json:"description"`
-	LeadUserID  *uuid.UUID `json:"lead_user_id"` // optional track lead
+	ID          uuid.UUID `json:"id"`
+	OrgID       uuid.UUID `json:"org_id"`
+	BoardID     uuid.UUID `json:"board_id"`
+	Name        string    `json:"name"`
+	Color       string    `json:"color"`
+	Description string    `json:"description"`
 }
 
-// TrackStat is a tag with its lead and open-work counters, for the
-// workspace settings Tracks panel.
-type TrackStat struct {
+// TagStat is a tag with its open-work counters, for the
+// workspace settings Tags panel.
+type TagStat struct {
 	Tag
-	LeadName   string
 	OpenCount  int
 	OpenPoints float64
 }
@@ -204,7 +202,7 @@ type BoardView struct {
 	UnestimatedCount    int                  // backlog tickets with no story points
 	FirstColumnID       uuid.UUID            // first column's ID — used by New Ticket button
 	ActiveSprintSection *ActiveSprintSection // backlog page: active sprint tickets grouped by column
-	BoardTags           []Tag                // all board labels/tracks — used by the board filter
+	BoardTags           []Tag                // all board tags — used by the board filter
 }
 
 // FlowSummary is the workspace dashboard's view of a board without sprints

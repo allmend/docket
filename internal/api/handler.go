@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path/filepath"
 
 	"github.com/allmend/docket/internal/model"
@@ -121,27 +122,31 @@ func (h *Handler) pageData(r *http.Request, data map[string]any) map[string]any 
 
 	// Seed every nav key the base layout reads, so the contract is total: the
 	// templates run under missingkey=error, and these used to be set only on the
-	// success path (NavTags/NavActiveSprint only when the page passed a Board),
+	// success path (NavBoardEpics/NavActiveSprint only when the page passed a Board),
 	// which would turn a failed lookup — or simply an org-level page — into a 500.
 	// Real values overwrite these below. Kept in step with pageDataKeys in
 	// templatecontract_test.go.
-	for _, k := range []string{"NavTeams", "NavAllTags", "CurrentUser", "NavTeam", "NavBoard", "NavTags", "NavActiveSprint"} {
+	for _, k := range []string{"NavTeams", "NavAllTags", "NavEpics", "CurrentUser", "NavTeam", "NavBoard", "NavBoardEpics", "NavActiveSprint"} {
 		if _, has := data[k]; !has {
 			data[k] = nil
 		}
 	}
 	data["NavUnreadCount"] = 0
-	data["NavMyIssueCount"] = 0
+	data["NavMyTicketCount"] = 0
 	data["OrgName"] = ""
 	data["OrgSlug"] = ""
 
-	// Minimal nav for org-level pages (dashboard, teams list, inbox, my-issues).
+	// Minimal nav for org-level pages (dashboard, teams list, inbox, my-tickets).
 	if teams, err := h.teams.ListTeamsWithBoards(ctx, orgID); err == nil {
 		data["NavTeams"] = teams
 	}
-	// Every workspace's tracks, for the New Ticket dialog's track picker.
+	// Every workspace's tags, for the New Ticket dialog's tag picker.
 	if tags, err := h.boards.ListOrgTags(ctx, orgID); err == nil {
 		data["NavAllTags"] = tags
+	}
+	// Open epics, for the same dialog's epic picker.
+	if epics, err := h.tickets.ListOpenEpics(ctx, orgID); err == nil {
+		data["NavEpics"] = epics
 	}
 	if u := h.auth.GetCurrentUser(ctx); u != nil {
 		data["CurrentUser"] = u
@@ -150,7 +155,7 @@ func (h *Handler) pageData(r *http.Request, data map[string]any) map[string]any 
 			data["NavUnreadCount"] = count
 		}
 		if tickets, err := h.tickets.ListMyTickets(ctx, orgID, userID); err == nil {
-			data["NavMyIssueCount"] = len(tickets)
+			data["NavMyTicketCount"] = len(tickets)
 		}
 	}
 	if org := h.auth.GetCurrentOrg(ctx); org != nil {
@@ -182,8 +187,8 @@ func (h *Handler) pageData(r *http.Request, data map[string]any) map[string]any 
 	}
 	if navBoard != nil {
 		data["NavBoard"] = navBoard
-		if tags, err := h.boards.ListBoardTags(ctx, orgID, navBoard.ID); err == nil {
-			data["NavTags"] = tags
+		if epics, err := h.tickets.ListEpics(ctx, orgID, navBoard.ID); err == nil {
+			data["NavBoardEpics"], _ = model.SplitEpics(epics)
 		}
 		if _, has := data["ActiveSprint"]; has {
 			data["NavActiveSprint"] = data["ActiveSprint"]
@@ -217,6 +222,13 @@ func (h *Handler) render(w http.ResponseWriter, name string, data any) {
 	}
 }
 
+// redirectTo permanently redirects a renamed page to its new URL.
+func redirectTo(target func(*http.Request) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target(r), http.StatusMovedPermanently)
+	}
+}
+
 // Routes mounts all authenticated application routes.
 func (h *Handler) Routes(r chi.Router) {
 	a := routes{r: r}
@@ -227,7 +239,8 @@ func (h *Handler) Routes(r chi.Router) {
 	a.post(model.TierWrite, "/me/password", h.ChangePassword)
 	a.post(model.TierWrite, "/tickets/new", h.CreateGlobalTicket)
 	a.get(model.TierRead, "/tickets/similar", h.SimilarTickets)
-	a.get(model.TierRead, "/my-issues", h.MyIssues)
+	a.get(model.TierRead, "/my-tickets", h.MyTickets)
+	a.get(model.TierRead, "/my-issues", redirectTo(func(*http.Request) string { return "/my-tickets" }))
 	a.get(model.TierRead, "/inbox", h.Inbox)
 	a.post(model.TierWrite, "/inbox/mark-read", h.MarkNotificationsRead)
 	a.get(model.TierRead, "/nav/unread-count", h.NavUnreadCount)
@@ -240,8 +253,8 @@ func (h *Handler) Routes(r chi.Router) {
 	a.get(model.TierRead, "/workspaces/{teamSlug}/settings", h.TeamSettings)
 	a.put(model.TierWrite, "/workspaces/{teamSlug}", h.UpdateTeam)
 	a.put(model.TierWrite, "/workspaces/{teamSlug}/capacity", h.UpdateTeamCapacity)
-	a.post(model.TierWrite, "/workspaces/{teamSlug}/tracks", h.SaveTrack)
-	a.delete(model.TierWrite, "/workspaces/{teamSlug}/tracks/{tagID}", h.DeleteTrack)
+	a.post(model.TierWrite, "/workspaces/{teamSlug}/tags", h.SaveTag)
+	a.delete(model.TierWrite, "/workspaces/{teamSlug}/tags/{tagID}", h.DeleteSettingsTag)
 	a.delete(model.TierWrite, "/workspaces/{teamSlug}", h.DeleteTeam)
 	a.get(model.TierRead, "/workspaces/{teamSlug}/members/search", h.SearchTeamNonMembers)
 	a.post(model.TierWrite, "/workspaces/{teamSlug}/members", h.AddTeamMember)
@@ -254,7 +267,12 @@ func (h *Handler) Routes(r chi.Router) {
 	a.get(model.TierRead, "/workspaces/{teamSlug}/backlog/refinement", h.BoardRefinement)
 	a.get(model.TierRead, "/workspaces/{teamSlug}/board/daily", h.BoardDailyScrum)
 	a.get(model.TierRead, "/workspaces/{teamSlug}/roadmap", h.BoardRoadmap)
-	a.get(model.TierRead, "/workspaces/{teamSlug}/tracks/{tagID}", h.TrackPage)
+	a.post(model.TierWrite, "/workspaces/{teamSlug}/epics", h.CreateEpic)
+	a.get(model.TierRead, "/workspaces/{teamSlug}/tags/{tagID}", h.TagPage)
+	// Tags were called tracks before 0.20; keep old links working.
+	a.get(model.TierRead, "/workspaces/{teamSlug}/tracks/{tagID}", redirectTo(func(r *http.Request) string {
+		return "/workspaces/" + url.PathEscape(chi.URLParam(r, "teamSlug")) + "/tags/" + url.PathEscape(chi.URLParam(r, "tagID"))
+	}))
 	a.get(model.TierRead, "/workspaces/{teamSlug}/retros", h.RetrosListPage)
 	a.get(model.TierRead, "/workspaces/{teamSlug}/retros/{retroBoardID}", h.RetroBoardPage)
 	a.get(model.TierRead, "/workspaces/{teamSlug}/sprints/{sprintID}/review", h.SprintReviewPage)
@@ -267,7 +285,7 @@ func (h *Handler) Routes(r chi.Router) {
 
 	a.post(model.TierWrite, "/boards/{boardID}/columns", h.CreateColumn)
 	a.put(model.TierWrite, "/boards/{boardID}/columns/{columnID}", h.RenameColumn)
-	a.post(model.TierWrite, "/boards/{boardID}/columns/{columnID}/move", h.MoveColumn)
+	a.post(model.TierWrite, "/boards/{boardID}/columns/order", h.ReorderColumns)
 	a.delete(model.TierWrite, "/boards/{boardID}/columns/{columnID}", h.DeleteColumn)
 
 	a.get(model.TierRead, "/boards/{boardID}/daily/tickets", h.BoardDailyScrumTickets)
@@ -325,6 +343,10 @@ func (h *Handler) Routes(r chi.Router) {
 	a.delete(model.TierWrite, "/tickets/{ticketID}/assignees/{userID}", h.RemoveTicketAssignee)
 	a.post(model.TierWrite, "/tickets/{ticketID}/tags", h.AddTagToTicket)
 	a.delete(model.TierWrite, "/tickets/{ticketID}/tags/{tagID}", h.RemoveTagFromTicket)
+
+	a.put(model.TierWrite, "/tickets/{ticketID}/epic", h.SetTicketEpic)
+	a.put(model.TierWrite, "/tickets/{ticketID}/lead", h.SetEpicLead)
+	a.get(model.TierRead, "/tickets/{ticketID}/epic-search", h.SearchTicketsForEpic)
 
 	a.get(model.TierRead, "/search", h.Search)
 	a.get(model.TierRead, "/users/search", h.SearchUsersForMention)

@@ -24,7 +24,7 @@ func (s *Store) ListBlockedTickets(ctx context.Context, orgID uuid.UUID) ([]mode
 		 FROM tickets t
 		 LEFT JOIN columns c ON c.id = t.column_id
 		 LEFT JOIN teams tm ON tm.id = t.team_id
-		 WHERE t.org_id = $1 AND t.closed_at IS NULL
+		 WHERE t.org_id = $1 AND t.kind = 'ticket' AND t.closed_at IS NULL
 		   AND EXISTS (
 		       SELECT 1 FROM ticket_links tl
 		       WHERE tl.to_ticket_id = t.id AND tl.relation_type = 'blocks'
@@ -107,7 +107,7 @@ func (s *Store) ListBlockedTicketsByTeam(ctx context.Context, orgID, teamID uuid
 		 FROM tickets t
 		 LEFT JOIN columns c ON c.id = t.column_id
 		 LEFT JOIN teams tm ON tm.id = t.team_id
-		 WHERE t.org_id = $1 AND t.team_id = $2 AND t.closed_at IS NULL
+		 WHERE t.org_id = $1 AND t.team_id = $2 AND t.kind = 'ticket' AND t.closed_at IS NULL
 		   AND EXISTS (
 		       SELECT 1 FROM ticket_links tl
 		       WHERE tl.to_ticket_id = t.id AND tl.relation_type = 'blocks'

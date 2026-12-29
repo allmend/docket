@@ -31,6 +31,8 @@ func (h *Handler) V1Routes(r chi.Router) {
 	a.get(model.TierRead, "/teams/{key}", h.v1GetTeam)
 	a.get(model.TierRead, "/teams/{key}/tickets", h.v1ListTickets)
 	a.get(model.TierRead, "/tickets/{ref}", h.v1GetTicket)
+	a.get(model.TierRead, "/teams/{key}/epics", h.v1ListEpics)
+	a.get(model.TierRead, "/epics/{ref}", h.v1GetEpic)
 
 	// Writes need api:write — a read-only or metrics-only token must not be
 	// able to create, update, or delete anything.
@@ -40,6 +42,9 @@ func (h *Handler) V1Routes(r chi.Router) {
 	a.post(model.TierWrite, "/teams/{key}/tickets", h.v1CreateTicket)
 	a.put(model.TierWrite, "/tickets/{ref}", h.v1UpdateTicket)
 	a.delete(model.TierWrite, "/tickets/{ref}", h.v1DeleteTicket)
+	a.post(model.TierWrite, "/teams/{key}/epics", h.v1CreateEpic)
+	a.put(model.TierWrite, "/epics/{ref}", h.v1UpdateEpic)
+	a.delete(model.TierWrite, "/epics/{ref}", h.v1DeleteEpic)
 
 	// Business metrics — Prometheus text format, scoped to the caller's org.
 	// The lowest scope (metrics:read) suffices.
@@ -367,6 +372,7 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 		Title    string  `json:"title"`
 		Body     string  `json:"body"`
 		Priority *string `json:"priority"`
+		Epic     string  `json:"epic"` // ref of the epic it is part of, e.g. "ENG-7"
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON")
@@ -406,6 +412,11 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	epicID, ok := h.v1EpicID(w, r, orgID, body.Epic, nil)
+	if !ok {
+		return
+	}
+
 	ticket, err := h.tickets.CreateTicketInTeam(r.Context(), orgID, boardID, columnID, userID, team.ID, body.Title, body.Body, priority)
 	if isNotFound(err) {
 		// The insert is guarded on the column belonging to the board and org.
@@ -415,6 +426,16 @@ func (h *Handler) v1CreateTicket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apiError(w, http.StatusInternalServerError, "failed to create ticket")
 		return
+	}
+	if epicID != nil {
+		if err := h.tickets.SetEpic(r.Context(), orgID, ticket.ID, epicID, userID); err != nil {
+			apiServiceError(w, err, "failed to set epic")
+			return
+		}
+		if ticket, err = h.tickets.GetTicket(r.Context(), orgID, ticket.ID); err != nil {
+			apiError(w, http.StatusInternalServerError, "failed to get ticket")
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, ticket)
 }
@@ -462,6 +483,7 @@ func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
 		Body       *string `json:"body"`
 		Priority   *string `json:"priority"`
 		AssigneeID *string `json:"assignee_id"`
+		Epic       *string `json:"epic"` // epic ref; "" takes the ticket out of its epic
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid JSON")
@@ -496,12 +518,38 @@ func (h *Handler) v1UpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	actorID := service.UserIDFromContext(r.Context())
+	// Checked before anything is written: a refused request changes nothing.
+	setEpic := body.Epic != nil
+	var epicID *uuid.UUID
+	if setEpic {
+		if ticket.IsEpic() {
+			if *body.Epic != "" {
+				apiError(w, http.StatusBadRequest, "an epic can't be part of another epic")
+				return
+			}
+			setEpic = false
+		}
+		var ok bool
+		if epicID, ok = h.v1EpicID(w, r, orgID, *body.Epic, ticket.EpicID); !ok {
+			return
+		}
+	}
 	updated, err := h.tickets.UpdateTicket(r.Context(), orgID, ticket.ID, actorID, body.Title, text, priority, assigneeID)
 	if err != nil {
 		apiServiceError(w, err, "failed to update ticket")
 		return
 	}
-	// Match the GET shape; tracks must not vanish just because this was a PUT.
+	if setEpic {
+		if err := h.tickets.SetEpic(r.Context(), orgID, ticket.ID, epicID, actorID); err != nil {
+			apiServiceError(w, err, "failed to set epic")
+			return
+		}
+		if updated, err = h.tickets.GetTicket(r.Context(), orgID, ticket.ID); err != nil {
+			apiError(w, http.StatusInternalServerError, "failed to get ticket")
+			return
+		}
+	}
+	// Match the GET shape; tags must not vanish just because this was a PUT.
 	if err := h.tickets.LoadTags(r.Context(), orgID, updated); err != nil {
 		apiError(w, http.StatusInternalServerError, "failed to load ticket tags")
 		return
@@ -527,7 +575,7 @@ func (h *Handler) v1DeleteTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.tickets.DeleteTicket(r.Context(), orgID, ticket.ID); err != nil {
+	if err := h.tickets.DeleteTicket(r.Context(), orgID, ticket.ID, service.UserIDFromContext(r.Context())); err != nil {
 		apiError(w, http.StatusInternalServerError, "failed to delete ticket")
 		return
 	}

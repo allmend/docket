@@ -271,12 +271,15 @@ func (h *Handler) TeamSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tab := r.URL.Query().Get("tab")
+	if tab == "tracks" { // what tags were called before 0.20
+		tab = "tags"
+	}
 	// Seeded up front, not only on the success paths: settings.html is shared
 	// with the org-level settings view and reads all of these, and the templates
 	// run under missingkey=error, so a conditional assignment is a latent 500.
 	data := map[string]any{
 		"Team": team, "Tab": tab,
-		"Board": nil, "Members": nil, "Tracks": nil, "Tokens": nil, "Columns": nil,
+		"Board": nil, "Members": nil, "Tags": nil, "Tokens": nil, "Columns": nil,
 	}
 	var board *model.Board
 	if b, err := h.teams.GetBoardForTeam(r.Context(), orgID, team.ID); err == nil {
@@ -286,9 +289,9 @@ func (h *Handler) TeamSettings(w http.ResponseWriter, r *http.Request) {
 	if members, err := h.teams.ListTeamMembers(r.Context(), orgID, team.ID); err == nil {
 		data["Members"] = members
 	}
-	if tab == "tracks" && board != nil {
-		tracks, _ := h.boards.ListTrackStats(r.Context(), orgID, board.ID)
-		data["Tracks"] = tracks
+	if tab == "tags" && board != nil {
+		tags, _ := h.boards.ListTagStats(r.Context(), orgID, board.ID)
+		data["Tags"] = tags
 	}
 	if tab == "columns" && board != nil {
 		cols, _ := h.boards.ListColumns(r.Context(), orgID, board.ID)
@@ -298,20 +301,18 @@ func (h *Handler) TeamSettings(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "settings.html", h.pageData(r, data))
 }
 
-// renderTracksPanel re-renders the settings Tracks panel after a mutation.
-func (h *Handler) renderTracksPanel(w http.ResponseWriter, r *http.Request, orgID uuid.UUID, team *model.Team, boardID uuid.UUID) {
-	tracks, _ := h.boards.ListTrackStats(r.Context(), orgID, boardID)
-	members, _ := h.teams.ListTeamMembers(r.Context(), orgID, team.ID)
-	h.render(w, "settings-tracks-partial.html", map[string]any{
-		"Team":    team,
-		"Tracks":  tracks,
-		"Members": members,
+// renderTagsPanel re-renders the settings Tags panel after a mutation.
+func (h *Handler) renderTagsPanel(w http.ResponseWriter, r *http.Request, orgID uuid.UUID, team *model.Team, boardID uuid.UUID) {
+	tags, _ := h.boards.ListTagStats(r.Context(), orgID, boardID)
+	h.render(w, "settings-tags-partial.html", map[string]any{
+		"Team": team,
+		"Tags": tags,
 	})
 }
 
-// SaveTrack creates or updates a track (board tag) from workspace settings.
+// SaveTag creates or updates a tag from workspace settings.
 // A non-empty tag_id form value selects update.
-func (h *Handler) SaveTrack(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) SaveTag(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
 
 	team, ok := h.teamBySlug(w, r, orgID)
@@ -334,12 +335,6 @@ func (h *Handler) SaveTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	description := r.FormValue("description")
-	var leadUserID *uuid.UUID
-	if v := r.FormValue("lead_user_id"); v != "" {
-		if id, err := uuid.Parse(v); err == nil {
-			leadUserID = &id
-		}
-	}
 
 	if tid := r.FormValue("tag_id"); tid != "" {
 		tagID, err := uuid.Parse(tid)
@@ -347,22 +342,22 @@ func (h *Handler) SaveTrack(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid tag ID", http.StatusBadRequest)
 			return
 		}
-		if _, err := h.boards.UpdateTag(r.Context(), orgID, tagID, name, color, description, leadUserID); err != nil {
-			serviceError(w, err, "failed to update track")
+		if _, err := h.boards.UpdateTag(r.Context(), orgID, tagID, name, color, description); err != nil {
+			serviceError(w, err, "failed to update tag")
 			return
 		}
 	} else {
-		if _, err := h.boards.CreateTag(r.Context(), orgID, board.ID, name, color, description, leadUserID); err != nil {
-			serviceError(w, err, "failed to create track")
+		if _, err := h.boards.CreateTag(r.Context(), orgID, board.ID, name, color, description); err != nil {
+			serviceError(w, err, "failed to create tag")
 			return
 		}
 	}
 
-	h.renderTracksPanel(w, r, orgID, team, board.ID)
+	h.renderTagsPanel(w, r, orgID, team, board.ID)
 }
 
-// DeleteTrack removes a track from workspace settings.
-func (h *Handler) DeleteTrack(w http.ResponseWriter, r *http.Request) {
+// DeleteSettingsTag removes a tag from workspace settings.
+func (h *Handler) DeleteSettingsTag(w http.ResponseWriter, r *http.Request) {
 	orgID := service.OrgIDFromContext(r.Context())
 
 	team, ok := h.teamBySlug(w, r, orgID)
@@ -379,7 +374,7 @@ func (h *Handler) DeleteTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = h.boards.DeleteTag(r.Context(), orgID, tagID)
-	h.renderTracksPanel(w, r, orgID, team, board.ID)
+	h.renderTagsPanel(w, r, orgID, team, board.ID)
 }
 
 func (h *Handler) DeleteTeam(w http.ResponseWriter, r *http.Request) {

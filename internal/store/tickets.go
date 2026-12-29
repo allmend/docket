@@ -17,7 +17,8 @@ const ticketCols = `
 	t.number, COALESCE(tm.key, ''),
 	t.title, t.body, t.acceptance_criteria, t.priority, t.story_points, t.position,
 	t.sprint_id, t.external_ref, t.closed_at, t.close_reason, t.created_at, t.updated_at,
-	u.name, COALESCE(ub.name, '')`
+	u.name, COALESCE(ub.name, ''),
+	t.kind, t.epic_id, COALESCE(etm.key || '-' || e.number::text, left(e.id::text, 8), ''), COALESCE(e.title, '')`
 
 // priorityOrder ranks tickets critical → high → medium → low → none.
 // priority is a TEXT column, so a plain ORDER BY sorts it alphabetically
@@ -29,7 +30,9 @@ const ticketJoins = `
 	FROM tickets t
 	LEFT JOIN users u  ON u.id  = t.assignee_id
 	LEFT JOIN users ub ON ub.id = t.created_by
-	LEFT JOIN teams tm ON tm.id = t.team_id`
+	LEFT JOIN teams tm ON tm.id = t.team_id
+	LEFT JOIN tickets e ON e.id = t.epic_id AND e.org_id = t.org_id
+	LEFT JOIN teams etm ON etm.id = e.team_id`
 
 // ticketColsReturning is used after INSERT/UPDATE where no JOIN is available.
 // It fetches the team key via a subquery so DisplayID() works immediately.
@@ -40,23 +43,32 @@ const ticketColsReturning = `
 	title, body, acceptance_criteria, priority, story_points, position,
 	sprint_id, external_ref, closed_at, close_reason, created_at, updated_at,
 	(SELECT name FROM users WHERE id = assignee_id),
-	COALESCE((SELECT name FROM users WHERE id = created_by), '')`
+	COALESCE((SELECT name FROM users WHERE id = created_by), ''),
+	kind, epic_id,
+	COALESCE((SELECT COALESCE(etm.key || '-' || e.number::text, left(e.id::text, 8))
+	          FROM tickets e LEFT JOIN teams etm ON etm.id = e.team_id
+	          WHERE e.id = tickets.epic_id AND e.org_id = tickets.org_id), ''),
+	COALESCE((SELECT e.title FROM tickets e
+	          WHERE e.id = tickets.epic_id AND e.org_id = tickets.org_id), '')`
 
-func scanTicket(row interface{ Scan(dest ...any) error }, t *model.Ticket) error {
-	return row.Scan(
+// scanTicket reads ticketCols into t, then any further selected columns into extra.
+func scanTicket(row interface{ Scan(dest ...any) error }, t *model.Ticket, extra ...any) error {
+	return row.Scan(append([]any{
 		&t.ID, &t.OrgID, &t.BoardID, &t.ColumnID,
 		&t.TeamID, &t.AssigneeID, &t.CreatedBy,
 		&t.Number, &t.TeamKey,
 		&t.Title, &t.Body, &t.AcceptanceCriteria, &t.Priority, &t.StoryPoints, &t.Position,
 		&t.SprintID, &t.ExternalRef, &t.ClosedAt, &t.CloseReason, &t.CreatedAt, &t.UpdatedAt,
 		&t.AssigneeName, &t.CreatedByName,
-	)
+		&t.Kind, &t.EpicID, &t.EpicRef, &t.EpicTitle,
+	}, extra...)...)
 }
 
+// ListTicketsByBoard returns the tickets on a board. Epics are not on it.
 func (s *Store) ListTicketsByBoard(ctx context.Context, orgID, boardID uuid.UUID) ([]model.Ticket, error) {
 	rows, err := s.replica.Query(ctx,
 		`SELECT `+ticketCols+ticketJoins+`
-		 WHERE t.org_id = $1 AND t.board_id = $2
+		 WHERE t.org_id = $1 AND t.board_id = $2 AND t.kind = 'ticket'
 		 ORDER BY t.column_id, t.position`,
 		orgID, boardID,
 	)
@@ -79,7 +91,7 @@ func (s *Store) ListTicketsByBoard(ctx context.Context, orgID, boardID uuid.UUID
 func (s *Store) ListTicketsByColumn(ctx context.Context, orgID, columnID uuid.UUID) ([]model.Ticket, error) {
 	rows, err := s.replica.Query(ctx,
 		`SELECT `+ticketCols+ticketJoins+`
-		 WHERE t.org_id = $1 AND t.column_id = $2
+		 WHERE t.org_id = $1 AND t.column_id = $2 AND t.kind = 'ticket'
 		 ORDER BY t.position`,
 		orgID, columnID,
 	)
@@ -99,10 +111,11 @@ func (s *Store) ListTicketsByColumn(ctx context.Context, orgID, columnID uuid.UU
 	return tickets, rows.Err()
 }
 
+// ListTicketsByTeam returns a team's tickets, without its epics (see ListEpics).
 func (s *Store) ListTicketsByTeam(ctx context.Context, orgID, teamID uuid.UUID) ([]model.Ticket, error) {
 	rows, err := s.replica.Query(ctx,
 		`SELECT `+ticketCols+ticketJoins+`
-		 WHERE t.org_id = $1 AND t.team_id = $2
+		 WHERE t.org_id = $1 AND t.team_id = $2 AND t.kind = 'ticket'
 		 ORDER BY t.number`,
 		orgID, teamID,
 	)
@@ -509,7 +522,7 @@ func (s *Store) AddTicketAssignee(ctx context.Context, orgID, ticketID, userID u
 	_, err := s.primary.Exec(ctx,
 		`INSERT INTO ticket_assignees (ticket_id, user_id)
 		 SELECT $2, $3
-		 WHERE EXISTS (SELECT 1 FROM tickets WHERE id = $2 AND org_id = $1)
+		 WHERE EXISTS (SELECT 1 FROM tickets WHERE id = $2 AND org_id = $1 AND kind = 'ticket')
 		   AND EXISTS (SELECT 1 FROM users   WHERE id = $3 AND org_id = $1)
 		 ON CONFLICT DO NOTHING`,
 		orgID, ticketID, userID,

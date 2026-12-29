@@ -5,7 +5,7 @@
 <div id="ticket-title-section" {{if not .ClosedAt}}x-data="{editing:false}"{{end}}>
   {{if not .ClosedAt}}
   <h3 x-show="!editing"
-      @click="editing=true; $nextTick(()=>{ $refs.ti.focus(); $refs.ti.select() })"
+      @click="editing=true; $nextTick(()=>focusShown($refs.ti, true))"
       class="text-[22px] leading-8 font-semibold tracking-tightish text-base-950 cursor-pointer hover:text-primary-400 transition-colors">{{.Title}}</h3>
   <form x-show="editing" x-cloak
         hx-put="/tickets/{{.ID}}/title"

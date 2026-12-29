@@ -8,7 +8,8 @@
      data-priority="{{$t.Priority}}"
      data-points="{{if $t.StoryPoints}}{{deref $t.StoryPoints}}{{else}}0{{end}}"
      data-assignees="{{range $t.Assignees}}{{.Name}}|{{end}}"
-     data-tracks="{{range $t.Tags}}{{.Name}}|{{end}}"
+     data-tags="{{range $t.Tags}}{{.Name}}|{{end}}"
+     data-epic="{{$t.EpicRef}}" data-epic-title="{{$t.EpicTitle}}"
      data-created-unix="{{$t.CreatedAt.Unix}}"
      hx-get="/tickets/{{$t.ID}}/quick"
      hx-target="#modal-body"
@@ -34,11 +35,11 @@
   {{/* Title */}}
   <p class="text-[14px] leading-[18px] mt-1.5 {{if $isDone}}text-base-700 line-through decoration-base-500{{else}}text-base-900{{end}}">{{$t.Title}}</p>
 
-  {{if and (not $isDone) (or $t.IsBlocked $t.IsWaiting)}}
-  <div class="flex items-center gap-1.5 mt-1.5">{{template "blocker-chip" $t}}</div>
+  {{if or $t.EpicID (and (not $isDone) (or $t.IsBlocked $t.IsWaiting))}}
+  <div class="flex flex-wrap items-center gap-1.5 mt-1.5">{{template "epic-chip" $t}}{{if not $isDone}}{{template "blocker-chip" $t}}{{end}}</div>
   {{end}}
 
-  {{/* Footer: tracks + pts + assignees */}}
+  {{/* Footer: tags + pts + assignees */}}
   <div class="flex items-center justify-between mt-2 pt-2 border-t border-base-300">
     <div class="flex items-center gap-1.5 min-w-0 flex-1 {{if $isDone}}opacity-60{{end}}">
       {{range $t.Tags}}

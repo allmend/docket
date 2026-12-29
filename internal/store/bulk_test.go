@@ -53,7 +53,7 @@ func TestBulkListTicketTags_OrgIsolation(t *testing.T) {
 	userA := seedUser(t, orgA.ID, "alice")
 	ticket := seedTicket(t, orgA.ID, userA.ID, "work")
 
-	tag, err := s.CreateTag(ctx, orgA.ID, ticket.BoardID, "auth", "#8957e5", "", nil)
+	tag, err := s.CreateTag(ctx, orgA.ID, ticket.BoardID, "auth", "#8957e5", "")
 	if err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestBulkListTicketTagsByTeam_OrgIsolation(t *testing.T) {
 		t.Fatalf("create ticket: %v", err)
 	}
 
-	tag, err := s.CreateTag(ctx, orgA.ID, board.ID, "docket", "#a3e635", "", nil)
+	tag, err := s.CreateTag(ctx, orgA.ID, board.ID, "docket", "#a3e635", "")
 	if err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
@@ -131,39 +131,5 @@ func TestBulkListTicketTagsByTeam_OrgIsolation(t *testing.T) {
 	}
 	if got := len(crossOrg[ticket.ID]); got != 0 {
 		t.Fatalf("cross-org tags leaked: got %d, want 0", got)
-	}
-}
-
-// TestCreateTag_CrossOrgLeadDropped verifies a lead_user_id belonging to
-// another org is stored as NULL rather than referencing a foreign tenant's user.
-func TestCreateTag_CrossOrgLeadDropped(t *testing.T) {
-	s := requireStore(t)
-	resetDB(t)
-	ctx := context.Background()
-
-	orgA := seedOrg(t, "org-a")
-	orgB := seedOrg(t, "org-b")
-	userA := seedUser(t, orgA.ID, "alice")
-	foreign := seedUser(t, orgB.ID, "mallory")
-	ticket := seedTicket(t, orgA.ID, userA.ID, "work")
-
-	tag, err := s.CreateTag(ctx, orgA.ID, ticket.BoardID, "auth", "#8957e5", "", &foreign.ID)
-	if err != nil {
-		t.Fatalf("create tag: %v", err)
-	}
-	if tag.LeadUserID != nil {
-		t.Fatalf("cross-org lead stored: %v, want nil", *tag.LeadUserID)
-	}
-
-	// In-org lead is retained.
-	if _, err := s.UpdateTag(ctx, orgA.ID, tag.ID, "auth", "#8957e5", "", &userA.ID); err != nil {
-		t.Fatalf("update tag: %v", err)
-	}
-	upd, err := s.UpdateTag(ctx, orgA.ID, tag.ID, "auth", "#8957e5", "", &foreign.ID)
-	if err != nil {
-		t.Fatalf("update tag: %v", err)
-	}
-	if upd.LeadUserID != nil {
-		t.Fatalf("cross-org lead stored on update: %v, want nil", *upd.LeadUserID)
 	}
 }

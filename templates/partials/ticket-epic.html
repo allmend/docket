@@ -1,0 +1,31 @@
+{{define "ticket-epic"}}
+{{/* "Part of": the one epic a ticket belongs to. .Epics is every open epic in
+     the org plus the ticket's own, sorted by workspace. */}}
+{{$t := .Ticket}}
+<div id="ticket-epic">
+  <div class="mono text-[13px] uppercase tracking-[0.18em] text-base-600 mb-1.5">Part of</div>
+  {{if and (not $t.ClosedAt) .Epics}}
+  <div class="selwrap">
+    <select name="epic_id" aria-label="Part of epic"
+            hx-put="/tickets/{{$t.ID}}/epic"
+            hx-trigger="change"
+            hx-target="#ticket-epic"
+            hx-swap="outerHTML"
+            class="metasel">
+      <option value="">No epic</option>
+      {{range .Epics}}
+      <option value="{{.ID}}" {{if eq .DisplayID $t.EpicRef}}selected{{end}}>{{.DisplayID}} · {{.Title}}{{if .ClosedAt}} (closed){{end}}</option>
+      {{end}}
+    </select>
+    <svg class="chev text-base-600" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+  {{end}}
+  {{if $t.EpicID}}
+  <a href="/tickets/{{$t.EpicRef}}" class="mt-1.5 flex items-center gap-1.5 px-1 text-[14px] text-track-teal hover:underline min-w-0">
+    {{template "epic-icon"}}<span class="mono text-[13px] shrink-0">{{$t.EpicRef}}</span><span class="truncate">{{$t.EpicTitle}}</span>
+  </a>
+  {{else if or $t.ClosedAt (not .Epics)}}
+  <div class="px-1 py-1 text-[14px] text-base-600">No epic</div>
+  {{end}}
+</div>
+{{end}}

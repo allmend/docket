@@ -1,0 +1,19 @@
+{{define "epic-search-results"}}
+{{if .Tickets}}
+<ul class="max-h-[240px] overflow-y-auto bg-base-200 border border-base-300 rounded-md shadow-pop p-1 space-y-1">
+  {{range .Tickets}}
+  <li>
+    <button type="button"
+            hx-put="/tickets/{{.ID}}/epic" hx-vals='{"epic_id":"{{$.EpicID}}"}' hx-swap="none"
+            class="w-full text-left flex items-center gap-2.5 px-2.5 py-1.5 rounded hover:bg-base-300 cursor-pointer">
+      <span class="mono text-[13px] text-primary-400 shrink-0">{{.DisplayID}}</span>
+      <span class="text-[14px] text-base-800 truncate flex-1 min-w-0">{{.Title}}</span>
+      {{if .EpicID}}<span class="text-[13px] text-base-600 shrink-0">moves from {{.EpicRef}}</span>{{end}}
+    </button>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<div class="bg-base-200 border border-base-300 rounded-md shadow-pop px-3 py-2 mono text-[13px] text-base-600">No open tickets match that search.</div>
+{{end}}
+{{end}}

@@ -113,7 +113,7 @@ func TestBoardChildInserts_RejectForeignBoard(t *testing.T) {
 	if _, err := s.CreateDodItem(ctx, orgA.ID, boardB, "Sneaky"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("CreateDodItem: got %v, want pgx.ErrNoRows", err)
 	}
-	if _, err := s.CreateTag(ctx, orgA.ID, boardB, "Sneaky", "#000000", "", nil); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := s.CreateTag(ctx, orgA.ID, boardB, "Sneaky", "#000000", ""); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("CreateTag: got %v, want pgx.ErrNoRows", err)
 	}
 }

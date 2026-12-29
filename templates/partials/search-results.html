@@ -8,6 +8,7 @@
   <a href="/tickets/{{.DisplayID}}" data-search-result
      class="flex items-center gap-3 px-3 h-9 text-[14px] hover:bg-base-300 [&.is-active]:bg-base-300">
     <span class="mono text-[13px] {{if .ClosedAt}}text-base-600 line-through{{else}}text-primary-400{{end}} shrink-0 w-[72px]">{{.DisplayID}}</span>
+    {{template "epic-badge" .}}
     <span class="flex-1 truncate {{if .ClosedAt}}text-base-600{{else}}text-base-900{{end}}">{{.Title}}</span>
   </a>
   {{end}}

@@ -31,7 +31,7 @@ Part of the [Allmend](https://github.com/allmend) suite of open-source tools.
 - Sprint lifecycle — planning, active, close with Sprint Goal
 - Product backlog with drag-to-reorder and bulk sprint assignment
 - Sprint capacity — team capacity in story points with a committed-vs-capacity bar on planning, plus per-member focus percentage
-- Roadmap — all sprints with progress bars and ticket lists
+- Roadmap — epics with their progress, and all sprints with progress bars and ticket lists
 - Daily Scrum view — active sprint tickets grouped by assignee, with search and filter
 - Backlog refinement view — side-by-side ticket list and detail, arrow key navigation, readiness indicator
 - Definition of Done — board-level checklist with per-ticket check state
@@ -40,8 +40,9 @@ Part of the [Allmend](https://github.com/allmend) suite of open-source tools.
 - Ticket detail with inline editing, Markdown support, and syntax highlighting
 - Dual-mode rich text editor (Visual / Code) with `@mention` and `#ticket` autocomplete
 - Assignees, priority, status
-- Tracks — colored labels with a description, an optional lead, and open-work counters, managed from workspace settings
-- Board filtering by priority, assignee, track, and ticket age
+- Epics — a container for the tickets of a larger piece of work, from any workspace, with its own description, comments, links, optional lead and progress
+- Tags — colored, with a description and open-work counters, managed from workspace settings
+- Filter bar above the board: assignee, priority, tag and epic, each with several values
 - Comments with `@mention` and `#ticket` linking and autocomplete
 - Scoped API tokens (`metrics:read` / `api:read` / `api:write`) for the JSON API under `/api/v1`
 - Ticket linking (blocks / relates to)
@@ -247,4 +248,4 @@ Issues and pull requests welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for 
 
 Copyright © 2026 the Docket contributors.
 
-IBM Plex Sans and IBM Plex Mono are © IBM Corp., used under the [SIL Open Font License 1.1](static/dist/fonts/OFL.txt).
+Open Mono is used under the [SIL Open Font License 1.1](static/dist/fonts/OFL-OpenMono.txt).

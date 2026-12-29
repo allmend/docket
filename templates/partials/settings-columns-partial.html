@@ -16,7 +16,7 @@
 
   <div class="mb-4">
     <h2 class="text-[17px] font-semibold tracking-tightish text-base-950">Columns</h2>
-    <div class="mono text-[14px] text-base-700 mt-0.5">Board columns, left to right · new tickets land in the first one</div>
+    <div class="mono text-[14px] text-base-700 mt-0.5">Board columns, first one is leftmost and gets new tickets · drag to reorder</div>
   </div>
 
   {{if not $board}}
@@ -25,11 +25,15 @@
 
   <div x-show="err" x-cloak class="mb-3 px-3 py-2 rounded border border-danger/30 bg-danger/10 text-[14px] text-danger" x-text="err"></div>
 
-  <div class="bg-base-200 border border-base-300 rounded-md overflow-hidden">
-    {{$last := len .Columns}}
+  <div class="bg-base-200 border border-base-300 rounded-md overflow-hidden" x-data="columnList('{{$board.ID}}')">
     {{range $i, $col := .Columns}}
     {{$isDone := eq (lower $col.Name) "done"}}
-    <div class="group flex items-center gap-3 px-4 h-12 border-b border-base-300 last:border-b-0">
+    <div class="group flex items-center gap-3 px-4 h-12 bg-base-200 border-b border-base-300 last:border-b-0" data-id="{{$col.ID}}">
+      {{/* The id lets htmx give the focus back after the list is re-fetched, so
+           the arrow keys keep working on the same column. */}}
+      <button type="button" id="column-handle-{{$col.ID}}" title="Drag to reorder" aria-label="Move {{$col.Name}}: drag, or use the up and down arrow keys"
+              @keydown.up.prevent="move($el, -1)" @keydown.down.prevent="move($el, 1)"
+              class="drag-handle w-5 h-8 shrink-0 inline-flex items-center justify-center rounded text-[14px] leading-none text-base-500 hover:text-base-900 cursor-grab">⠿</button>
       <span class="mono text-[13px] text-base-600 w-5 shrink-0">{{add $i 1}}</span>
 
       {{if $isDone}}
@@ -45,18 +49,6 @@
       {{end}}
 
       <div class="flex items-center gap-0.5 shrink-0">
-        <button type="button" title="Move left" aria-label="Move left"
-                {{if eq $i 0}}disabled{{end}}
-                hx-post="/boards/{{$board.ID}}/columns/{{$col.ID}}/move" hx-vals='{"direction":"left"}' hx-swap="none"
-                class="w-8 h-8 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300 disabled:opacity-30 disabled:pointer-events-none">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <button type="button" title="Move right" aria-label="Move right"
-                {{if eq (add $i 1) $last}}disabled{{end}}
-                hx-post="/boards/{{$board.ID}}/columns/{{$col.ID}}/move" hx-vals='{"direction":"right"}' hx-swap="none"
-                class="w-8 h-8 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300 disabled:opacity-30 disabled:pointer-events-none">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
         {{if not $isDone}}
         <button type="button" title="Delete column" aria-label="Delete column"
                 hx-delete="/boards/{{$board.ID}}/columns/{{$col.ID}}"

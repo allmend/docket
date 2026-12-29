@@ -43,7 +43,7 @@ func (s *TicketService) GetByRef(ctx context.Context, orgID uuid.UUID, teamKey s
 	return s.store.GetTicketByTeamRef(ctx, orgID, teamKey, number)
 }
 
-// GetByRefWithTags is GetByRef with tracks populated. The API hands out tickets
+// GetByRefWithTags is GetByRef with tags populated. The API hands out tickets
 // as standalone documents and has no board view to bulk-load them from.
 func (s *TicketService) GetByRefWithTags(ctx context.Context, orgID uuid.UUID, teamKey string, number int) (*model.Ticket, error) {
 	ticket, err := s.GetByRef(ctx, orgID, teamKey, number)
@@ -108,7 +108,7 @@ func (s *TicketService) LoadTags(ctx context.Context, orgID uuid.UUID, ticket *m
 	return nil
 }
 
-// ListByTeam returns a team's tickets ordered by number, tracks included.
+// ListByTeam returns a team's tickets ordered by number, tags included.
 // See GetByRefWithTags for why the API needs them inline.
 func (s *TicketService) ListByTeam(ctx context.Context, orgID, teamID uuid.UUID) ([]model.Ticket, error) {
 	tickets, err := s.store.ListTicketsByTeam(ctx, orgID, teamID)
@@ -246,6 +246,9 @@ func (s *TicketService) MoveTicket(ctx context.Context,
 	if err != nil {
 		return 0, err
 	}
+	if old.IsEpic() {
+		return 0, errEpic("is not on a board and can't be moved")
+	}
 	// A nil target keeps the current column (backlog reordering). Anything else
 	// must be a column on the ticket's own board — checked before the rebalance
 	// below, which would otherwise renumber some other board's column first.
@@ -319,6 +322,9 @@ func (s *TicketService) MoveToColumn(ctx context.Context, orgID, ticketID, colum
 	old, err := s.store.GetTicket(ctx, orgID, ticketID)
 	if err != nil {
 		return nil, fmt.Errorf("get ticket: %w", err)
+	}
+	if old.IsEpic() {
+		return nil, errEpic("is not on a board and can't be moved")
 	}
 
 	oldCol, _ := s.store.GetColumn(ctx, orgID, old.ColumnID)
@@ -432,6 +438,9 @@ func (s *TicketService) UpdatePoints(ctx context.Context, orgID, ticketID, actor
 	if old != nil && old.ClosedAt != nil {
 		return nil, ErrTicketClosed
 	}
+	if old != nil && old.IsEpic() {
+		return nil, errEpic("has no points of its own")
+	}
 	inActiveSprint := false
 	if old != nil && old.SprintID != nil {
 		if sp, err := s.store.GetSprint(ctx, orgID, *old.SprintID); err == nil {
@@ -490,7 +499,8 @@ func (s *TicketService) CloseTicket(ctx context.Context, orgID, ticketID, actorI
 	// (duplicate, won't do, …) close the ticket where it is: Done means
 	// delivered, and where non-delivered closed work should live is still an
 	// open design question.
-	if reason == model.CloseReasonDone {
+	// An epic is on no board, so it has no Done column to go to.
+	if reason == model.CloseReasonDone && !t.IsEpic() {
 		if moved, err := s.moveForState(ctx, orgID, t, actorID, true); err == nil && moved != nil {
 			t = moved
 		}
@@ -548,6 +558,9 @@ func (s *TicketService) ReopenTicket(ctx context.Context, orgID, ticketID, actor
 	}
 	actorName := s.actorName(ctx, orgID, actorID)
 	_ = s.store.AppendHistory(ctx, orgID, ticketID, actorID, actorName, "reopened", "", "")
+	if t.IsEpic() {
+		return t, nil
+	}
 	if moved, err := s.moveForState(ctx, orgID, t, actorID, false); err == nil && moved != nil {
 		t = moved
 	}
@@ -560,6 +573,9 @@ func (s *TicketService) ListAssignees(ctx context.Context, orgID, ticketID uuid.
 
 func (s *TicketService) AddAssignee(ctx context.Context, orgID, ticketID, userID, actorID uuid.UUID) error {
 	if err := assertTicketOpen(ctx, s.store, orgID, ticketID); err != nil {
+		return err
+	}
+	if err := s.assertNotEpic(ctx, orgID, ticketID, "has a lead, not assignees"); err != nil {
 		return err
 	}
 	// Resolved up front: the store insert silently skips a user from another
@@ -603,7 +619,11 @@ func (s *TicketService) GetUserByUsername(ctx context.Context, orgID uuid.UUID, 
 	return s.store.GetUserByUsername(ctx, orgID, username)
 }
 
-func (s *TicketService) DeleteTicket(ctx context.Context, orgID, ticketID uuid.UUID) error {
+// DeleteTicket deletes a ticket. Deleting an epic keeps its tickets.
+func (s *TicketService) DeleteTicket(ctx context.Context, orgID, ticketID, actorID uuid.UUID) error {
+	if t, err := s.store.GetTicket(ctx, orgID, ticketID); err == nil && t.IsEpic() {
+		s.releaseEpicTickets(ctx, orgID, t, actorID)
+	}
 	return s.store.DeleteTicket(ctx, orgID, ticketID)
 }
 

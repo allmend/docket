@@ -78,16 +78,43 @@ function avatarColor(name) {
 }
 window.avatarColor = avatarColor;
 
+// Each filter's name is its URL parameter. Names can contain commas, so those
+// are joined with "|".
+const FILTER_SEPARATORS = { assignees: "|", priority: ",", tags: "|", epics: "," };
+
+// A card's values for a filter, from its data attributes.
+function cardValues(card, kind) {
+  const raw = kind === "epics" ? card.dataset.epic : card.dataset[kind];
+  return (raw || "").split("|").filter(Boolean);
+}
+
+// Show how many cards a list has, and their points, in its column's header. A
+// filtered board counts only what it shows.
+function showColumnTotals(list, container) {
+  const cards = [...list.querySelectorAll("[data-ticket-id]")].filter((c) => !c.classList.contains("hidden"));
+  const badge = container?.querySelector("[data-column-count]");
+  if (badge) badge.textContent = cards.length;
+  const ptsBadge = container?.querySelector("[data-column-points]");
+  if (ptsBadge) {
+    const pts = cards.reduce((sum, c) => sum + (parseFloat(c.dataset.points) || 0), 0);
+    ptsBadge.textContent = pts ? `${pts} pt` : "";
+    ptsBadge.classList.toggle("hidden", pts === 0);
+  }
+}
+
 function board(boardID, sprintID) {
   return {
     boardID,
     sprintID,
     sortables: [],
 
-    filterPriorities: [],
-    filterAssignees: [],
-    filterTracks: [],
+    // Selected values per filter. A card must match every filter that has a
+    // selection, and matches a filter when it has any of the selected values.
+    filters: { assignees: [], priority: [], tags: [], epics: [] },
     filterMaxAgeDays: 0,
+    // Which filter's list is open. Kept here, not in the bar, because the bar is
+    // inside the part of the page that is re-fetched.
+    openFilter: "",
 
     init() {
       this._loadFromURL();
@@ -112,44 +139,49 @@ function board(boardID, sprintID) {
       });
     },
 
-    // Return sorted unique assignee names from all ticket cards on the board.
+    // The people on the board's cards, plus any selected one who no longer is.
     boardAssignees() {
-      const seen = new Set();
-      document.querySelectorAll("[data-assignees]").forEach((el) => {
-        (el.dataset.assignees || "").split("|").filter(Boolean).forEach((n) => seen.add(n));
+      const seen = new Set(this.filters.assignees);
+      document.querySelectorAll("[data-assignees]").forEach((el) => cardValues(el, "assignees").forEach((n) => seen.add(n)));
+      return [...seen].sort((a, b) => a.localeCompare(b));
+    },
+
+    // The epics the board's cards are part of, from any workspace.
+    boardEpics() {
+      const titles = new Map(this.filters.epics.map((ref) => [ref, ref]));
+      document.querySelectorAll("[data-epic]").forEach((el) => {
+        if (el.dataset.epic) titles.set(el.dataset.epic, el.dataset.epicTitle);
       });
-      return [...seen].sort();
+      return [...titles].map(([ref, title]) => ({ ref, title })).sort((a, b) => a.title.localeCompare(b.title));
     },
 
     activeFilterCount() {
-      return this.filterPriorities.length + this.filterAssignees.length + this.filterTracks.length + (this.filterMaxAgeDays > 0 ? 1 : 0);
+      return Object.values(this.filters).reduce((n, v) => n + v.length, 0) + (this.filterMaxAgeDays > 0 ? 1 : 0);
     },
 
-    togglePriority(p) {
-      const idx = this.filterPriorities.indexOf(p);
-      if (idx === -1) this.filterPriorities.push(p);
-      else this.filterPriorities.splice(idx, 1);
+    toggleFilter(kind, value) {
+      const selected = this.filters[kind];
+      const idx = selected.indexOf(value);
+      if (idx === -1) selected.push(value);
+      else selected.splice(idx, 1);
       this.applyFilters();
     },
 
-    toggleAssignee(name) {
-      const idx = this.filterAssignees.indexOf(name);
-      if (idx === -1) this.filterAssignees.push(name);
-      else this.filterAssignees.splice(idx, 1);
-      this.applyFilters();
-    },
-
-    toggleTrack(name) {
-      const idx = this.filterTracks.indexOf(name);
-      if (idx === -1) this.filterTracks.push(name);
-      else this.filterTracks.splice(idx, 1);
-      this.applyFilters();
+    // What is selected in a filter, for its button.
+    filterSummary(kind) {
+      const selected = this.filters[kind];
+      if (kind === "priority") {
+        const labels = { critical: "P0", high: "P1", medium: "P2", low: "P3" };
+        return selected.map((p) => labels[p] || p).sort().join(", ");
+      }
+      if (kind === "epics" && selected.length) {
+        return this.boardEpics().filter((e) => selected.includes(e.ref)).map((e) => e.title).join(", ");
+      }
+      return selected.join(", ");
     },
 
     clearFilters() {
-      this.filterPriorities = [];
-      this.filterAssignees = [];
-      this.filterTracks = [];
+      Object.keys(this.filters).forEach((kind) => { this.filters[kind] = []; });
       this.filterMaxAgeDays = 0;
       this.applyFilters();
     },
@@ -157,12 +189,11 @@ function board(boardID, sprintID) {
     // Persist filter state in the URL so filters survive reload and are shareable.
     _syncURL() {
       const url = new URL(window.location.href);
-      if (this.filterPriorities.length) url.searchParams.set("priority", this.filterPriorities.join(","));
-      else url.searchParams.delete("priority");
-      if (this.filterAssignees.length) url.searchParams.set("assignees", this.filterAssignees.join("|"));
-      else url.searchParams.delete("assignees");
-      if (this.filterTracks.length) url.searchParams.set("tracks", this.filterTracks.join("|"));
-      else url.searchParams.delete("tracks");
+      for (const [kind, selected] of Object.entries(this.filters)) {
+        if (selected.length) url.searchParams.set(kind, selected.join(FILTER_SEPARATORS[kind]));
+        else url.searchParams.delete(kind);
+      }
+      url.searchParams.delete("tracks");
       if (this.filterMaxAgeDays > 0) url.searchParams.set("age", this.filterMaxAgeDays);
       else url.searchParams.delete("age");
       history.replaceState(null, "", url.toString());
@@ -170,46 +201,30 @@ function board(boardID, sprintID) {
 
     _loadFromURL() {
       const p = new URLSearchParams(window.location.search);
-      const priority = p.get("priority");
-      if (priority) this.filterPriorities = priority.split(",").filter(Boolean);
-      const assignees = p.get("assignees");
-      if (assignees) this.filterAssignees = assignees.split("|").filter(Boolean);
-      const tracks = p.get("tracks");
-      if (tracks) this.filterTracks = tracks.split("|").filter(Boolean);
+      for (const kind of Object.keys(this.filters)) {
+        let raw = p.get(kind);
+        if (kind === "tags") raw = raw || p.get("tracks"); // "tracks" in links from before 0.20
+        if (raw) this.filters[kind] = raw.split(FILTER_SEPARATORS[kind]).filter(Boolean);
+      }
       const age = p.get("age");
       if (age) this.filterMaxAgeDays = parseInt(age) || 0;
     },
 
     applyFilters() {
       const now = Date.now() / 1000;
-      const hasPriority = this.filterPriorities.length > 0;
-      const hasAssignee = this.filterAssignees.length > 0;
-      const hasTrack = this.filterTracks.length > 0;
-      const hasAge = this.filterMaxAgeDays > 0;
+      const active = Object.entries(this.filters).filter(([, selected]) => selected.length > 0);
 
       document.querySelectorAll(".ticket-list, .backlog-ticket-list").forEach((list) => {
-        let visibleCount = 0;
         list.querySelectorAll("[data-ticket-id]").forEach((card) => {
-          let show = true;
-          if (hasPriority && !this.filterPriorities.includes(card.dataset.priority || "")) show = false;
-          if (show && hasAssignee) {
-            const cardNames = (card.dataset.assignees || "").split("|").filter(Boolean);
-            if (!this.filterAssignees.some((n) => cardNames.includes(n))) show = false;
-          }
-          if (show && hasTrack) {
-            const cardTracks = (card.dataset.tracks || "").split("|").filter(Boolean);
-            if (!this.filterTracks.some((n) => cardTracks.includes(n))) show = false;
-          }
-          if (show && hasAge) {
+          let show = active.every(([kind, selected]) => cardValues(card, kind).some((v) => selected.includes(v)));
+          if (show && this.filterMaxAgeDays > 0) {
             const ageDays = (now - parseInt(card.dataset.createdUnix || 0)) / 86400;
             // The age filter is a maximum: tickets older than N days are hidden.
             if (ageDays > this.filterMaxAgeDays) show = false;
           }
           card.classList.toggle("hidden", !show);
-          if (show) visibleCount++;
         });
-        const badge = list.parentElement?.querySelector("[data-column-count]");
-        if (badge) badge.textContent = visibleCount;
+        showColumnTotals(list, list.parentElement);
       });
 
       this._syncURL();
@@ -319,21 +334,12 @@ function board(boardID, sprintID) {
 
     updateColumnCounts(fromEl, toEl) {
       const update = (listEl) => {
-        const cards = listEl.querySelectorAll("[data-ticket-id]");
         // Sprint columns: badge is inside parentElement (column container).
         // Backlog column: badge is in the section header, so one level further up.
         const container = listEl.parentElement?.querySelector("[data-column-count]")
           ? listEl.parentElement
           : listEl.parentElement?.parentElement;
-        const badge = container?.querySelector("[data-column-count]");
-        if (badge) badge.textContent = cards.length;
-        const ptsBadge = container?.querySelector("[data-column-points]");
-        if (ptsBadge) {
-          let pts = 0;
-          cards.forEach((c) => { pts += parseInt(c.dataset.points || "0", 10); });
-          ptsBadge.textContent = pts ? `${pts} pt` : "";
-          ptsBadge.classList.toggle("hidden", pts === 0);
-        }
+        showColumnTotals(listEl, container);
       };
       update(fromEl);
       if (toEl !== fromEl) update(toEl);
@@ -527,5 +533,195 @@ function backlogList() {
   };
 }
 
+// columnList — reorders a board's columns in the workspace settings, by dragging
+// or with the arrow keys on a row's handle. The whole order is saved at once;
+// if it is refused, the rows go back and the panel shows the reason.
+function columnList(boardID) {
+  return {
+    sortable: null,
+    saved: [],
+
+    init() {
+      this.sortable = Sortable.create(this.$el, {
+        animation: 150,
+        ghostClass: "opacity-30",
+        handle: ".drag-handle",
+        onEnd: () => this.save(),
+      });
+      this.saved = this.sortable.toArray();
+      const list = this.$el;
+      list.addEventListener("htmx:responseError", (e) => {
+        if (e.target === list) this.sortable.sort(this.saved);
+      });
+    },
+
+    destroy() {
+      this.sortable?.destroy();
+    },
+
+    move(handle, step) {
+      const order = this.sortable.toArray();
+      const from = order.indexOf(handle.closest("[data-id]").dataset.id);
+      const to = from + step;
+      if (to < 0 || to >= order.length) return;
+      [order[from], order[to]] = [order[to], order[from]];
+      this.sortable.sort(order, true);
+      handle.focus();
+      this.save();
+    },
+
+    save() {
+      const order = this.sortable.toArray();
+      if (order.join() === this.saved.join()) return;
+      htmx.ajax("POST", `/boards/${boardID}/columns/order`, {
+        source: this.sortable.el,
+        swap: "none",
+        values: { column_ids: order },
+      });
+    },
+  };
+}
+
+// standup — the Daily Scrum round. The turns are the rows of the participant
+// rail, read from the page so they can't drift from what is shown.
+function standup(boardID) {
+  return {
+    current: -1, // the turn being taken; -1 before the start, turns().length after the last
+    status: {}, // per turn: "spoken", "skipped" (absent, or nothing to say) or "passed" (later)
+    passed: [], // turns that passed, in the order they come back
+    history: [], // what k undoes: the turns left, with how they stood before
+    startedAt: 0,
+    now: 0,
+    clock: null,
+
+    turns() {
+      return [...document.querySelectorAll("[data-speaker-row]")];
+    },
+
+    get started() { return this.startedAt > 0; },
+    get finished() { return this.started && this.current >= this.turns().length; },
+
+    // Time since the first turn began, as m:ss. It stops when the round does.
+    get elapsed() {
+      const s = Math.max(0, Math.floor((this.now - this.startedAt) / 1000));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    },
+
+    select(idx) {
+      const row = this.turns()[idx];
+      if (!row) return;
+      if (!this.started) this.startedAt = Date.now();
+      this.runClock();
+      this.current = idx;
+      const id = row.dataset.assigneeId;
+      const q = id === "unassigned" ? "unassigned=1" : `assignee_id=${id}`;
+      htmx.ajax("GET", `/boards/${boardID}/daily/tickets?${q}`, { target: "#daily-speaker-panel", swap: "innerHTML" });
+      row.scrollIntoView({ block: "nearest" });
+    },
+
+    runClock() {
+      this.now = Date.now();
+      if (!this.clock) this.clock = setInterval(() => { this.now = Date.now(); }, 1000);
+    },
+
+    finish() {
+      this.now = Date.now();
+      clearInterval(this.clock);
+      this.clock = null;
+      this.current = this.turns().length;
+    },
+
+    destroy() {
+      clearInterval(this.clock);
+    },
+
+    isDone(idx) { return this.status[idx] === "spoken" || this.status[idx] === "skipped"; },
+
+    count(status) { return Object.values(this.status).filter((v) => v === status).length; },
+
+    get doneCount() { return this.count("spoken") + this.count("skipped"); },
+
+    // Whose turn comes after this one: the next person below who hasn't had
+    // one, then anyone further up who was jumped over, then those who passed.
+    // -1 when nobody is left.
+    upcoming() {
+      const waiting = this.turns().map((_, i) => i).filter((i) => i !== this.current && !this.status[i]);
+      const later = this.passed.filter((i) => i !== this.current);
+      return waiting.find((i) => i > this.current) ?? waiting[0] ?? later[0] ?? -1;
+    },
+
+    leave(status) {
+      const idx = this.current;
+      this.history.push({ idx, status: this.status[idx], passed: [...this.passed] });
+      if (!status) return;
+      this.status[idx] = status;
+      this.passed = this.passed.filter((i) => i !== idx);
+      if (status === "passed") this.passed.push(idx);
+    },
+
+    endTurn(status) {
+      if (this.finished) return;
+      if (this.started) this.leave(status);
+      const idx = this.upcoming();
+      if (idx === -1) this.finish();
+      else this.select(idx);
+    },
+
+    // j, Enter and the Next button: this person has spoken. Starts the round too.
+    next() { this.endTurn("spoken"); },
+
+    // p: come back to this person at the end of the round. With nobody else
+    // left there is no later, so it stays put.
+    pass() {
+      if (this.started && !this.finished && this.upcoming() !== -1) this.endTurn("passed");
+    },
+
+    // s: this person is out for today. Done, without having spoken.
+    skip() {
+      if (this.started) this.endTurn("skipped");
+    },
+
+    // A click: go to that person without deciding anything about this one.
+    pick(idx) {
+      if (idx === this.current) return;
+      if (this.started && !this.finished) this.leave();
+      this.select(idx);
+    },
+
+    // k: back to the person before, as they were when their turn began.
+    back() {
+      const last = this.history.pop();
+      if (last) {
+        if (last.status) this.status[last.idx] = last.status;
+        else delete this.status[last.idx];
+        this.passed = last.passed;
+        this.select(last.idx);
+      } else if (this.current > 0) {
+        this.select(this.current - 1);
+      }
+    },
+
+    onKey(e) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (this.ticketModal || this.newTicketModal || document.querySelector("dialog[open]")) return;
+      const t = e.target;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable) return;
+      if (e.key === "q") {
+        const board = document.querySelector("[data-standup-end]");
+        if (board) { e.preventDefault(); board.click(); }
+        return;
+      }
+      const action = { j: "next", Enter: "next", k: "back", p: "pass", s: "skip" }[e.key];
+      if (!action || !this.turns().length) return;
+      // Enter on a focused button or link is for that button or link.
+      if (e.key === "Enter" && t.closest("a, button")) return;
+      e.preventDefault();
+      if (!e.repeat) this[action]();
+    },
+  };
+}
+
+window.columnList = columnList;
+window.standup = standup;
 window.board = board;
 window.backlogList = backlogList;

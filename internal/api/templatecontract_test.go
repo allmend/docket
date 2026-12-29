@@ -147,9 +147,9 @@ type renderSite struct {
 // pageDataKeys are the nav keys h.pageData injects on top of the caller's map.
 // pageData must set every one of these unconditionally — see TestPageDataSeedsAllKeys.
 var pageDataKeys = []string{
-	"NavTeams", "NavAllTags", "CurrentUser", "NavUnreadCount", "NavMyIssueCount",
+	"NavTeams", "NavAllTags", "NavEpics", "CurrentUser", "NavUnreadCount", "NavMyTicketCount",
 	"OrgName", "OrgSlug", "CurrentPath", "NavTeam", "NavBoard",
-	"NavTags", "NavActiveSprint",
+	"NavBoardEpics", "NavActiveSprint",
 }
 
 func collectRenderSites(t *testing.T) []renderSite {
@@ -402,7 +402,7 @@ func TestTemplateDataContract(t *testing.T) {
 }
 
 // TestPageDataSeedsAllKeys pins the base-layout contract: pageData must set every
-// nav key on every path. They used to be set only on success (NavTags and
+// nav key on every path. They used to be set only on success (NavBoardEpics and
 // NavActiveSprint only when the page passed a Board), which under missingkey=error
 // turns any org-level page — or one failed lookup — into a 500 rather than a
 // slightly emptier sidebar.

@@ -1,7 +1,7 @@
 {{define "ticket-links"}}
 <section id="ticket-links" class="space-y-2.5"
          x-data="{ open:false, rel:'blocks', q:'',
-                   openAdd(){ this.open=true; this.$nextTick(()=>{ if(this.$refs.linkq) this.$refs.linkq.focus() }) },
+                   openAdd(){ this.open=true; this.$nextTick(()=>focusShown(this.$refs.linkq)) },
                    closeAdd(){ this.open=false; this.q=''; var r=document.getElementById('link-results'); if(r) r.innerHTML=''; } }">
   <div class="flex items-center gap-2">
     <span class="mono text-[13px] uppercase tracking-[0.18em] text-base-600">Linked work</span>
