@@ -102,6 +102,22 @@ function showColumnTotals(list, container) {
   }
 }
 
+// The versions of the board's head and columns that the page has, sent along when
+// it refreshes so the server only returns what changed. See boardparts.go.
+function boardVersions(root) {
+  const head = root.querySelector("[data-board-head]");
+  if (!head) return "";
+  const columns = [...root.querySelectorAll("[data-column-version]")].map((c) => c.dataset.columnVersion);
+  return [head.dataset.boardHead, ...columns].join(",");
+}
+
+// A dragged card changes the page before the server has answered. Forgetting the
+// column's version makes the next refresh fetch it, also when the move failed.
+function forgetColumnVersion(list) {
+  const column = list.closest("[data-column-version]");
+  if (column) column.dataset.columnVersion = "";
+}
+
 function board(boardID, sprintID) {
   return {
     boardID,
@@ -125,17 +141,28 @@ function board(boardID, sprintID) {
       // Firing on every htmx:afterSwap (modal loads, comment posts, etc.) destroys
       // and recreates Sortables unnecessarily, and if that happens mid-drag,
       // SortableJS's _onDragOver accesses a null parentNode and crashes.
-      document.addEventListener("htmx:afterSwap", (e) => {
+      const boardSwapped = () => {
+        this.initSortables();
+        this.applyFilters();
+        this.updateCommittedBar();
+      };
+      const onSwap = (e) => {
         const t = e.detail.target;
         if (!(t && (t.id === "board-columns" || t.querySelector?.(".ticket-list, .backlog-ticket-list")))) return;
         if (Sortable.dragged) {
           // Board swapped while a drag is active — defer until drag ends.
-          document.addEventListener("dragend", () => { this.initSortables(); this.applyFilters(); this.updateCommittedBar(); }, { once: true });
+          document.addEventListener("dragend", boardSwapped, { once: true });
         } else {
-          this.initSortables();
-          this.applyFilters();
-          this.updateCommittedBar();
+          boardSwapped();
         }
+      };
+      document.addEventListener("htmx:afterSwap", onSwap);
+      document.addEventListener("htmx:oobAfterSwap", onSwap); // single columns
+
+      document.addEventListener("htmx:configRequest", (e) => {
+        if (e.detail.elt.id !== "board-columns") return;
+        const have = boardVersions(e.detail.elt);
+        if (have) e.detail.parameters.have = have;
       });
     },
 
@@ -275,6 +302,8 @@ function board(boardID, sprintID) {
       const toColumnID = toEl.dataset.columnId;
       const fromColumnID = fromEl.dataset.columnId;
       const slot = neighbourPositions(toEl, ticketEl);
+      forgetColumnVersion(fromEl);
+      forgetColumnVersion(toEl);
 
       if (toColumnID === "backlog" && fromColumnID === "backlog") {
         // Reorder within the backlog — persist position only.

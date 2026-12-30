@@ -584,7 +584,7 @@
       "description": "Route patterns, not raw URLs — the middleware labels by chi's pattern so cardinality stays flat.",
       "gridPos": {
         "h": 9,
-        "w": 12,
+        "w": 8,
         "x": 0,
         "y": 14
       },
@@ -641,11 +641,71 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "",
+      "description": "Over the selected time range.",
       "gridPos": {
         "h": 9,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      },
+      "id": 17,
+      "type": "table",
+      "title": "Slowest routes (average)",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "topk(15, sum by (path) (increase(docket_http_request_duration_seconds_sum{job=~\"$job\",instance=~\"$instance\"}[$__range])) / (sum by (path) (increase(docket_http_request_duration_seconds_count{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0))",
+          "legendFormat": "{{path}}",
+          "range": false,
+          "refId": "A",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 3,
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Value"
+          }
+        ]
+      }
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Over the last 5 minutes. A route with few requests shows its slowest one, estimated from the histogram buckets.",
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
         "y": 14
       },
       "id": 11,

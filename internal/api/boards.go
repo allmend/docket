@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"time"
 
 	"net/http"
@@ -68,10 +69,15 @@ func (h *Handler) hxRedirectToPage(w http.ResponseWriter, r *http.Request, orgID
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// boardViewData expands a BoardView struct into a template data map that also
-// includes NavTeams so the sidebar can render the team list.
-// SprintID is the active sprint ID (or first planning sprint ID) for drag-from-backlog support.
+// boardViewData is boardData with what the base layout needs, for full pages.
 func (h *Handler) boardViewData(r *http.Request, view *model.BoardView) map[string]any {
+	return h.pageData(r, h.boardData(r, view))
+}
+
+// boardData expands a BoardView struct into a template data map. On its own it
+// is enough for the partials; the sidebar's data takes nine queries more.
+// SprintID is the active sprint ID (or first planning sprint ID) for drag-from-backlog support.
+func (h *Handler) boardData(r *http.Request, view *model.BoardView) map[string]any {
 	sprintID := ""
 	hasPlanningSprint := false
 	for _, s := range view.Sprints {
@@ -92,7 +98,7 @@ func (h *Handler) boardViewData(r *http.Request, view *model.BoardView) map[stri
 	if !view.Board.Mode.IsScrum() && !showAllDone {
 		columns = model.TrimDoneColumns(columns, time.Now(), model.RecentDoneWindow)
 	}
-	return h.pageData(r, map[string]any{
+	return map[string]any{
 		"Board":               view.Board,
 		"Team":                view.Team,
 		"Columns":             columns,
@@ -111,7 +117,7 @@ func (h *Handler) boardViewData(r *http.Request, view *model.BoardView) map[stri
 		// service has always populated it; this never passed it through, so that
 		// filter silently listed nothing.
 		"BoardTags": view.BoardTags,
-	})
+	}
 }
 
 // TagPage renders the page of one tag, showing all tickets with that tag.
@@ -207,7 +213,15 @@ func (h *Handler) BoardView(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/workspaces/"+team.Slug+"/planning", http.StatusSeeOther)
 		return
 	}
-	h.render(w, "board.html", h.boardViewData(r, view))
+	data := h.boardViewData(r, view)
+	parts, err := h.renderBoardParts(data)
+	if err != nil {
+		slog.Error("render board", "org_id", orgID, "board_id", board.ID, "err", err)
+		http.Error(w, "failed to render the board", http.StatusInternalServerError)
+		return
+	}
+	data["Parts"] = parts
+	h.render(w, "board.html", data)
 }
 
 // BoardPlanning renders the sprint planning page. One URL, one view: while a
@@ -263,7 +277,7 @@ func (h *Handler) PlanningColumnsPartial(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	data := h.boardViewData(r, view)
+	data := h.boardData(r, view)
 	if view.ActiveSprint != nil || data["HasPlanningSprint"] != true {
 		h.hxRedirectToPage(w, r, orgID, boardID, "board")
 		return
@@ -291,7 +305,10 @@ func (h *Handler) BoardColumnsPartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.render(w, "board-columns.html", h.boardViewData(r, view))
+	if err := h.renderBoardRefresh(w, r, h.boardData(r, view)); err != nil {
+		slog.Error("render board", "org_id", orgID, "board_id", boardID, "err", err)
+		http.Error(w, "failed to render the board", http.StatusInternalServerError)
+	}
 }
 
 func (h *Handler) UpdateBoard(w http.ResponseWriter, r *http.Request) {

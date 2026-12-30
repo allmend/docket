@@ -1,0 +1,4 @@
+{{/* The columns that changed, each replacing the one with the same id. */}}
+{{define "board-columns-changed"}}
+{{range .Changed}}{{template "board-part" (dict "Part" . "OOB" true)}}{{end}}
+{{end}}

@@ -1,155 +1,150 @@
+{{/* The board: a head, and a row of columns. Each is rendered on its own by
+     boardParts in boardparts.go, which also gives it a version, so that a
+     refresh only sends the columns that differ from what the page has. */}}
 {{define "board-columns"}}
-{{$board  := .Board}}
-{{$team   := .Team}}
-{{$sprint := .ActiveSprint}}
-
-{{if $board.Mode.IsScrum}}
-
-  {{/* No "no sprint" branch here: a scrum board without an active sprint
-       redirects to /workspaces/{slug}/planning before this partial renders. */}}
-
-  {{/* Active sprint: inline header plus the columns grid. */}}
-  {{if $sprint}}
-  <div class="px-6 py-5 flex flex-col min-h-full">
-
-    {{/* Sprint header — inline with page content (no bg strip) */}}
-    <div class="flex items-start justify-between mb-4 shrink-0">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950">{{$sprint.Name}}</h2>
-          <span class="inline-flex items-center self-center px-1.5 py-0.5 rounded-sm bg-success/15 border border-success/30 mono text-[13px] uppercase tracking-wider text-success shrink-0">active</span>
-        </div>
-        <div class="mono text-[14px] text-base-800 mt-0.5">
-          {{if and $sprint.StartDate $sprint.EndDate}}{{$sprint.StartDate.Format "2 Jan"}} → {{$sprint.EndDate.Format "2 Jan"}} · {{end}}
-          {{if $sprint.Goal}}goal: {{$sprint.Goal}}{{end}}
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 shrink-0 ml-4">
-
-        {{/* Stand-up */}}
-        {{if $team}}
-        <a href="/workspaces/{{$team.Slug}}/board/daily"
-           class="h-7 px-2.5 inline-flex items-center gap-1.5 bg-base-250 hover:bg-base-300 border border-base-350 rounded text-[14px] text-base-900">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="text-base-700 shrink-0" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.5"/><path d="M8 4.5V8l2.5 1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          Stand-up
-        </a>
-        {{end}}
-
-        {{/* ⋯ more actions */}}
-        <div class="relative" x-data="{open:false}">
-          <button @click="open=!open" aria-label="More sprint actions"
-                  class="h-7 w-7 inline-flex items-center justify-center bg-base-250 hover:bg-base-300 border border-base-350 rounded text-base-700 hover:text-base-900">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/>
-            </svg>
-          </button>
-          <div x-show="open" @click.outside="open=false"
-               class="absolute right-0 top-full mt-1 w-48 bg-base-200 border border-base-350 rounded-md shadow-pop p-1 z-20">
-            {{if $team}}
-            <a href="/workspaces/{{$team.Slug}}/board/daily"
-               class="w-full flex items-center px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300">
-              Start stand-up
-            </a>
-            {{end}}
-            <div class="h-px bg-base-300 my-1 -mx-1"></div>
-            <form method="POST" action="/boards/{{$board.ID}}/sprints/{{$sprint.ID}}/close"
-                  onsubmit="return confirm('Close sprint? Tickets not in Done will return to the backlog.')">
-              <button type="submit"
-                      class="w-full flex items-center px-2 py-1.5 rounded text-[14px] text-danger hover:bg-danger/15">
-                Close sprint
-              </button>
-            </form>
-          </div>
-        </div>
-
-      </div>
-    </div>
-
-    {{template "board-filters" (dict "BoardTags" $.BoardTags "Team" $team)}}
-
-    {{/* Columns grid */}}
-    <div class="grid gap-3 flex-1 items-stretch"
-         style="grid-template-columns: repeat({{len .Columns}}, minmax(0, 1fr))">
-      {{range .Columns}}
-      {{$col := .Column}}
-      {{$isDone := .IsDone}}
-      {{template "board-column" (dict "Board" $board "Col" $col "IsDone" $isDone "Tickets" .Tickets "Mode" "active" "FirstColumnID" $.FirstColumnID "Points" .TotalPoints)}}
-      {{end}}
-    </div>
-
-  </div>
-  {{end}}
-
-{{else}}
-{{/* Kanban and blank boards: flex columns across the full width. */}}
-<div class="px-6 py-5 flex flex-col min-h-full">
-{{template "board-filters" (dict "BoardTags" .BoardTags "Team" $team)}}
-<div class="flex gap-3 flex-1">
-  {{range .Columns}}
-  {{$col := .Column}}
-  {{$isDone := .IsDone}}
-  <div class="flex flex-col bg-base-200 border border-base-300 rounded flex-1 min-w-[200px]">
-    <div class="group/hdr px-3 py-2 flex items-center border-b border-base-300 shrink-0 min-h-[40px]"
-         x-data="{editing:false}" @keydown.escape="editing=false">
-      <div x-show="!editing" class="flex items-center justify-between w-full">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="mono text-[13px] uppercase tracking-[0.18em] {{if $isDone}}text-success{{else}}text-base-700{{end}} truncate">{{$col.Name}}</span>
-          <span class="mono text-[13px] text-base-600 shrink-0" data-column-count>{{len .Tickets}}</span>
-        </div>
-        {{if not $isDone}}
-        <div class="opacity-0 group-hover/hdr:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0 ml-1">
-          <button @click="editing=true; $nextTick(()=>$el.closest('[x-data]').querySelector('input[name=name]').select())"
-                  class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300" title="Rename">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M11 2 14 5 5 14H2v-3Z"/></svg>
-          </button>
-          <button hx-delete="/boards/{{$board.ID}}/columns/{{$col.ID}}"
-                  hx-confirm="Delete column '{{$col.Name}}'? Tickets will move to the backlog."
-                  hx-swap="none"
-                  class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-danger hover:bg-danger/10" title="Delete">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5h10M5.5 5V3.5h5V5M6.5 8v4.5M9.5 8v4.5M4 5l.5 8h7L12 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-        </div>
-        {{end}}
-      </div>
-      <form x-show="editing" x-cloak hx-put="/boards/{{$board.ID}}/columns/{{$col.ID}}"
-            hx-swap="none" @submit="editing=false" class="flex items-center gap-1 w-full">
-        <input name="name" value="{{$col.Name}}"
-               class="flex-1 min-w-0 bg-base-150 border border-base-300 rounded px-2 h-6 mono text-[13px] text-base-900 focus:outline-none focus:border-primary-500 shadow-sunk"
-               @keydown.escape.prevent="editing=false"/>
-        <button type="submit" class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-success hover:bg-base-300 shrink-0">
-          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7-8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <button type="button" @click="editing=false" class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300 shrink-0">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>
-        </button>
-      </form>
-    </div>
-    <div class="ticket-list flex-1 p-2 space-y-2" data-column-id="{{$col.ID}}" data-is-done="{{$isDone}}">
-      {{range .Tickets}}
-      {{template "board-card" (dict "Ticket" . "IsDone" $isDone)}}
-      {{end}}
-    </div>
-    {{if $isDone}}
-    {{if .HiddenDone}}
-    <a href="?done=all" onclick="let u = new URL(location); u.searchParams.set('done', 'all'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
-      {{.HiddenDone}} older · show all
-    </a>
-    {{else if $.ShowAllDone}}
-    <a href="?" onclick="let u = new URL(location); u.searchParams.delete('done'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
-      show the last 14 days only
-    </a>
-    {{end}}
-    {{end}}
-  </div>
-  {{end}}
+<div class="px-6 py-5 flex flex-col min-h-full" data-board-head="{{.Parts.HeadVersion}}">
+{{.Parts.Head}}
+<div class="{{if .Board.Mode.IsScrum}}grid gap-3 flex-1 items-stretch{{else}}flex gap-3 flex-1{{end}}"
+     {{if .Board.Mode.IsScrum}}style="grid-template-columns: repeat({{len .Parts.Columns}}, minmax(0, 1fr))"{{end}}>
+  {{range .Parts.Columns}}{{template "board-part" (dict "Part" . "OOB" false)}}{{end}}
 </div>
 </div>
 {{end}}
 
-{{end}}{{/* end board-columns */}}
+
+{{define "board-part"}}
+<div id="column-{{.Part.ID}}" data-column-version="{{.Part.Version}}" class="contents"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{.Part.HTML}}
+</div>
+{{end}}
+
+
+{{/* Above the columns: the sprint, on scrum boards, and the filters. */}}
+{{define "board-head"}}
+{{$board  := .Board}}
+{{$team   := .Team}}
+{{$sprint := .ActiveSprint}}
+{{/* A scrum board without an active sprint redirects to planning before this renders. */}}
+{{if and $board.Mode.IsScrum $sprint}}
+  {{/* Sprint header — inline with page content (no bg strip) */}}
+  <div class="flex items-start justify-between mb-4 shrink-0">
+    <div class="min-w-0">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <h2 class="text-[24px] leading-8 font-semibold tracking-tightish text-base-950">{{$sprint.Name}}</h2>
+        <span class="inline-flex items-center self-center px-1.5 py-0.5 rounded-sm bg-success/15 border border-success/30 mono text-[13px] uppercase tracking-wider text-success shrink-0">active</span>
+      </div>
+      <div class="mono text-[14px] text-base-800 mt-0.5">
+        {{if and $sprint.StartDate $sprint.EndDate}}{{$sprint.StartDate.Format "2 Jan"}} → {{$sprint.EndDate.Format "2 Jan"}} · {{end}}
+        {{if $sprint.Goal}}goal: {{$sprint.Goal}}{{end}}
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0 ml-4">
+
+      {{/* Stand-up */}}
+      {{if $team}}
+      <a href="/workspaces/{{$team.Slug}}/board/daily"
+         class="h-7 px-2.5 inline-flex items-center gap-1.5 bg-base-250 hover:bg-base-300 border border-base-350 rounded text-[14px] text-base-900">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="text-base-700 shrink-0" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.5"/><path d="M8 4.5V8l2.5 1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        Stand-up
+      </a>
+      {{end}}
+
+      {{/* ⋯ more actions */}}
+      <div class="relative" x-data="{open:false}">
+        <button @click="open=!open" aria-label="More sprint actions"
+                class="h-7 w-7 inline-flex items-center justify-center bg-base-250 hover:bg-base-300 border border-base-350 rounded text-base-700 hover:text-base-900">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/>
+          </svg>
+        </button>
+        <div x-show="open" @click.outside="open=false"
+             class="absolute right-0 top-full mt-1 w-48 bg-base-200 border border-base-350 rounded-md shadow-pop p-1 z-20">
+          {{if $team}}
+          <a href="/workspaces/{{$team.Slug}}/board/daily"
+             class="w-full flex items-center px-2 py-1.5 rounded text-[14px] text-base-900 hover:bg-base-300">
+            Start stand-up
+          </a>
+          {{end}}
+          <div class="h-px bg-base-300 my-1 -mx-1"></div>
+          <form method="POST" action="/boards/{{$board.ID}}/sprints/{{$sprint.ID}}/close"
+                onsubmit="return confirm('Close sprint? Tickets not in Done will return to the backlog.')">
+            <button type="submit"
+                    class="w-full flex items-center px-2 py-1.5 rounded text-[14px] text-danger hover:bg-danger/15">
+              Close sprint
+            </button>
+          </form>
+        </div>
+      </div>
+
+    </div>
+  </div>
+{{end}}
+{{template "board-filters" (dict "BoardTags" .BoardTags "Team" $team)}}
+{{end}}
+
+
+{{/* kanban-column renders a single column for kanban and blank boards. */}}
+{{define "kanban-column"}}
+{{$board  := .Board}}
+{{$col    := .Col}}
+{{$isDone := .IsDone}}
+<div class="flex flex-col bg-base-200 border border-base-300 rounded flex-1 min-w-[200px]">
+  <div class="group/hdr px-3 py-2 flex items-center border-b border-base-300 shrink-0 min-h-[40px]"
+       x-data="{editing:false}" @keydown.escape="editing=false">
+    <div x-show="!editing" class="flex items-center justify-between w-full">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="mono text-[13px] uppercase tracking-[0.18em] {{if $isDone}}text-success{{else}}text-base-700{{end}} truncate">{{$col.Name}}</span>
+        <span class="mono text-[13px] text-base-600 shrink-0" data-column-count>{{len .Tickets}}</span>
+      </div>
+      {{if not $isDone}}
+      <div class="opacity-0 group-hover/hdr:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0 ml-1">
+        <button @click="editing=true; $nextTick(()=>$el.closest('[x-data]').querySelector('input[name=name]').select())"
+                class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300" title="Rename">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M11 2 14 5 5 14H2v-3Z"/></svg>
+        </button>
+        <button hx-delete="/boards/{{$board.ID}}/columns/{{$col.ID}}"
+                hx-confirm="Delete column '{{$col.Name}}'? Tickets will move to the backlog."
+                hx-swap="none"
+                class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-danger hover:bg-danger/10" title="Delete">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5h10M5.5 5V3.5h5V5M6.5 8v4.5M9.5 8v4.5M4 5l.5 8h7L12 5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      {{end}}
+    </div>
+    <form x-show="editing" x-cloak hx-put="/boards/{{$board.ID}}/columns/{{$col.ID}}"
+          hx-swap="none" @submit="editing=false" class="flex items-center gap-1 w-full">
+      <input name="name" value="{{$col.Name}}"
+             class="flex-1 min-w-0 bg-base-150 border border-base-300 rounded px-2 h-6 mono text-[13px] text-base-900 focus:outline-none focus:border-primary-500 shadow-sunk"
+             @keydown.escape.prevent="editing=false"/>
+      <button type="submit" class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-success hover:bg-base-300 shrink-0">
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7-8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" @click="editing=false" class="w-6 h-6 inline-flex items-center justify-center rounded text-base-600 hover:text-base-900 hover:bg-base-300 shrink-0">
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13"/></svg>
+      </button>
+    </form>
+  </div>
+  <div class="ticket-list flex-1 p-2 space-y-2" data-column-id="{{$col.ID}}" data-is-done="{{$isDone}}">
+    {{range .Tickets}}
+    {{template "board-card" (dict "Ticket" . "IsDone" $isDone)}}
+    {{end}}
+  </div>
+  {{if $isDone}}
+  {{if $.HiddenDone}}
+  <a href="?done=all" onclick="let u = new URL(location); u.searchParams.set('done', 'all'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
+    {{$.HiddenDone}} older · show all
+  </a>
+  {{else if $.ShowAllDone}}
+  <a href="?" onclick="let u = new URL(location); u.searchParams.delete('done'); location = u; return false" class="block px-3 py-2 border-t border-base-300 mono text-[13px] text-base-600 hover:text-primary-400">
+    show the last 14 days only
+  </a>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
 
 
 {{/* board-column renders a single column for the scrum sprint modes. */}}

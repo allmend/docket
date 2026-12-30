@@ -12,9 +12,11 @@ import (
 )
 
 var httpDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-	Name:    "docket_http_request_duration_seconds",
-	Help:    "HTTP request duration by method, route pattern, and status.",
-	Buckets: prometheus.DefBuckets,
+	Name: "docket_http_request_duration_seconds",
+	Help: "HTTP request duration by method, route pattern, and status.",
+	// Finer than prometheus.DefBuckets below 100 ms, where Docket's requests are:
+	// a percentile is a guess within one bucket.
+	Buckets: []float64{.001, .0025, .005, .0075, .01, .015, .02, .03, .04, .05, .075, .1, .15, .25, .5, 1, 2.5, 5, 10},
 }, []string{"method", "path", "status"})
 
 // Metrics records Prometheus HTTP metrics using the Chi route pattern as the
